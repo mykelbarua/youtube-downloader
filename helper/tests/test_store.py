@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from ytd_helper.store import ACTIVE_STATUSES, Store
@@ -44,9 +45,13 @@ class StoreTest(unittest.TestCase):
 
     def set_created_at(self, job_id, when):
         """Pin a job's created_at so list ordering is deterministic."""
-        with sqlite3.connect(self.db_path) as conn:
+        # closing() + explicit commit: `with sqlite3.connect()` alone
+        # commits/rollbacks but never closes, leaking the connection
+        # until GC (which surfaces as a ResourceWarning).
+        with closing(sqlite3.connect(self.db_path)) as conn:
             conn.execute("UPDATE jobs SET created_at = ? WHERE id = ?",
                          (when, job_id))
+            conn.commit()
 
     def test_record_get_roundtrip(self):
         job = make_job(status="probing", progress=0.25, duration=123.5,
