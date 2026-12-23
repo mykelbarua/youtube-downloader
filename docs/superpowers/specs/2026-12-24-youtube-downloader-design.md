@@ -67,8 +67,11 @@ no scraping beyond yt-dlp defaults.
 - "Any Linux distro": no distro-specific package managers; daemon uses only
   the python3 (>=3.9) standard library; ffmpeg is the only hard system
   dependency, with an optional static-build fallback the installer can fetch.
-- Browsers: Firefox (installed here) and Chromium-family. One MV3 codebase —
-  current Firefox (109+) and Chromium both support MV3.
+- Browsers: one MV3 codebase — current Firefox (109+) and Chromium both
+  support MV3. **Decision (Mykel, 2026-12-24): v1 is validated on Firefox
+  only** (the browser installed on this machine); Chromium-family support is
+  best-effort and documented as untested in v1. Dual-browser validation is
+  deferred along with Windows.
 - Reference test env: this Fedora 45 machine; Firefox at `/usr/sbin/firefox`;
   no Chromium binary currently installed.
 - Localhost-only: the daemon binds 127.0.0.1 and never exposes to the LAN.
@@ -144,10 +147,14 @@ The user chose B ("go for both", Linux first, Windows later).
      - Helper unreachable: show start/setup instructions + a **Copy yt-dlp
        command** button — the extension builds the equivalent CLI command
        from the selected options (graceful degradation).
-   - Content script (http/https pages): detect `<iframe>` whose src matches
-     `youtube.com/embed/…` or `youtube-nocookie.com/embed/…`, report to the
-     service worker. v1 scope = iframes only (the banglabeed case); note
-     extensibility for player-page JSON later.
+   - Content script (http/https pages, `all_frames: true`): detect `<iframe>`
+     whose src matches `youtube.com/embed/…` or `youtube-nocookie.com/embed/…`,
+     report to the service worker; a MutationObserver re-scans on DOM changes
+     so lazily-loaded embeds are still caught. v1 scope = iframes only; note
+     extensibility for player-page JSON later. Evidence this covers the
+     motivating case: banglabeed.com's course player was observed using the
+     standard `youtube.com/embed/<id>?…&widgetid=1&forigin=<course-page>`
+     iframe src (from Mykel's embed URL, 2026-12-23).
    - Settings page: helper URL + token (paste once, "Test connection").
    - No in-page injection into YouTube's player (anti-goal).
 
@@ -213,8 +220,11 @@ The user chose B ("go for both", Linux first, Windows later).
   malicious web pages cannot drive the daemon (CSRF) or read history.
 - Web UI is same-origin and receives the token injected into its HTML.
 - yt-dlp invoked via argument lists, never `shell=True`.
-- Output dirs: expanduser, must resolve inside an allowed root; reveal/open
-  restricted to history-DB paths.
+- Output dirs: expanduser, then realpath. The configured `output.dir` IS the
+  allowed root — users may legitimately store downloads on external mounts
+  (e.g. /run/media/…), so a fixed $HOME restriction is wrong. Every per-job
+  subfolder/filename template must resolve inside that root; `..` escapes are
+  rejected. Reveal/open is restricted to paths recorded in the history DB.
 - No telemetry. Only outbound calls: YouTube (via yt-dlp) and, if the user
   confirms in install.sh, the pinned static-ffmpeg download.
 
@@ -259,6 +269,10 @@ config/data after confirmation; never touch the downloads folder.
 
 ### Testing & acceptance (this machine)
 
+- Test fixtures: the builder selects public URLs and probe-verifies each
+  (subs actually present, playlist parses, etc.) before use — never
+  fabricated; Mykel's own course videos (e.g. `TwssnWvBqws`, downloaded
+  2026-12-23) may be reused as real-world fixtures.
 - Helper, curl-driven end-to-end: probe (public, playlist, short); download
   720p compatible + audio-only + sidecar subs on a video known to carry CC;
   cancel mid-download; history & settings round-trip; 401 without token;
@@ -293,6 +307,16 @@ store publishing, scheduled downloads, theming.
   behavior.
 - Extension popup needs the helper running → copy-command fallback covers it.
 - MV3 service-worker lifetime → state in storage, event-driven wake.
+
+## Design review log
+
+- 2026-12-24: builder-check subagent read this doc read-only and verified
+  environment assumptions (yt-dlp 2026.12.06 ✓, ffmpeg 9.0.3 ✓, Firefox 162 ✓,
+  python 3.14.9 ✓; no Chromium binary; node/npm present but web-ext/
+  geckodriver absent). Its four questions: three resolved by the author
+  (marked inline above) — embed-scanner evidence + all_frames/MutationObserver,
+  test-fixture policy, output-root definition; one answered by Mykel:
+  **Firefox-only validation** for v1, Chromium best-effort/untested.
 
 ## Left to the builder
 
