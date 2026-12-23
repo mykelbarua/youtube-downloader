@@ -1,0 +1,419 @@
+[
+  {
+    "name": "best-compatible-mp4",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "best",
+      "codec": "compatible",
+      "container": "mp4",
+      "subtitles": {
+        "langs": [],
+        "auto": false,
+        "mode": "none",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "all",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "--newline",
+      "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo*+bestaudio/best",
+      "--merge-output-format",
+      "mp4",
+      "--embed-thumbnail",
+      "--add-metadata"
+    ],
+    "must_not_contain": [
+      "--no-playlist",
+      "--playlist-items",
+      "--write-subs",
+      "--cookies-from-browser",
+      "--restrict-filenames"
+    ]
+  },
+  {
+    "name": "720-best-codec",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "720",
+      "codec": "best",
+      "container": "mp4",
+      "subtitles": {
+        "langs": [],
+        "auto": false,
+        "mode": "none",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "all",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "bestvideo[height<=720]+bestaudio/best",
+      "--merge-output-format",
+      "mp4"
+    ],
+    "must_not_contain": [
+      "--no-playlist",
+      "--write-subs"
+    ]
+  },
+  {
+    "name": "audio-only",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "audio",
+      "codec": "compatible",
+      "container": "same",
+      "subtitles": {
+        "langs": [],
+        "auto": false,
+        "mode": "none",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "all",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "bestaudio/best"
+    ],
+    "must_not_contain": [
+      "--merge-output-format",
+      "--write-subs"
+    ]
+  },
+  {
+    "name": "subs-sidecar-bn-en-auto",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "best",
+      "codec": "compatible",
+      "container": "mp4",
+      "subtitles": {
+        "langs": [
+          "bn",
+          "en"
+        ],
+        "auto": true,
+        "mode": "sidecar",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "all",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "--write-subs",
+      "--write-auto-subs",
+      "--convert-subs",
+      "srt",
+      "--sub-langs",
+      "bn,en"
+    ],
+    "must_not_contain": [
+      "--embed-subs",
+      "--no-playlist"
+    ]
+  },
+  {
+    "name": "subs-embed-mkv",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "best",
+      "codec": "compatible",
+      "container": "mkv",
+      "subtitles": {
+        "langs": [
+          "en"
+        ],
+        "auto": false,
+        "mode": "embed",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "all",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "--write-subs",
+      "--embed-subs",
+      "--merge-output-format",
+      "mkv",
+      "--sub-langs"
+    ],
+    "must_not_contain": [
+      "--convert-subs",
+      "--write-auto-subs",
+      "--no-playlist"
+    ]
+  },
+  {
+    "name": "playlist-range-3-10",
+    "url": "https://www.youtube.com/playlist?list=PLbNvGtK123456",
+    "options": {
+      "quality": "best",
+      "codec": "compatible",
+      "container": "mp4",
+      "subtitles": {
+        "langs": [],
+        "auto": false,
+        "mode": "none",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "range",
+        "range": "3-10"
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "--playlist-items",
+      "3-10"
+    ],
+    "must_not_contain": [
+      "--no-playlist"
+    ]
+  },
+  {
+    "name": "cookies-firefox",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "best",
+      "codec": "compatible",
+      "container": "mp4",
+      "subtitles": {
+        "langs": [],
+        "auto": false,
+        "mode": "none",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "all",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "firefox"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "--cookies-from-browser",
+      "firefox"
+    ],
+    "must_not_contain": [
+      "--no-playlist",
+      "--write-subs"
+    ]
+  },
+  {
+    "name": "restrict-filenames-custom-template",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "best",
+      "codec": "compatible",
+      "container": "mp4",
+      "subtitles": {
+        "langs": [],
+        "auto": false,
+        "mode": "none",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "all",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(uploader)s-%(title)s.%(ext)s",
+        "restrict_filenames": true
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "--restrict-filenames",
+      "--output",
+      "%(uploader)s-%(title)s.%(ext)s"
+    ],
+    "must_not_contain": [
+      "--no-playlist"
+    ]
+  },
+  {
+    "name": "subfolder-channel",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "best",
+      "codec": "compatible",
+      "container": "mp4",
+      "subtitles": {
+        "langs": [],
+        "auto": false,
+        "mode": "none",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "all",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "channel",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "--output",
+      "%(channel)s/%(title)s.%(ext)s"
+    ],
+    "must_not_contain": [
+      "%(playlist_title)s/",
+      "--no-playlist"
+    ]
+  },
+  {
+    "name": "playlist-none",
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "options": {
+      "quality": "best",
+      "codec": "compatible",
+      "container": "mp4",
+      "subtitles": {
+        "langs": [],
+        "auto": false,
+        "mode": "none",
+        "sidecar_format": "srt"
+      },
+      "playlist": {
+        "mode": "none",
+        "range": ""
+      },
+      "cookies": {
+        "browser": "none"
+      },
+      "output": {
+        "dir": "~/Downloads",
+        "subfolder": "none",
+        "template": "%(title)s.%(ext)s",
+        "restrict_filenames": false
+      },
+      "postprocess": {
+        "embed_thumbnail": true,
+        "add_metadata": true
+      }
+    },
+    "must_contain": [
+      "--no-playlist"
+    ],
+    "must_not_contain": [
+      "--playlist-items"
+    ]
+  }
+]

@@ -1,4 +1,4 @@
-"""yt-dlp helper: binary resolution, option validation, format selectors.
+"""yt-dlp helper: binary resolution, options, command building, URLs.
 
 Search order for each binary: PATH first, then the install.sh-managed
 ``<data_dir>/bin/`` directory. yt-dlp is required (ResolutionError when
@@ -6,7 +6,11 @@ missing); ffmpeg is optional-but-warned (None when missing).
 
 validate_options() checks a user options dict and returns
 human-readable error strings (empty list = valid); format_selector()
-maps quality/codec choices to a yt-dlp ``-f`` format string.
+maps quality/codec choices to a yt-dlp ``-f`` format string;
+build_command() assembles the full yt-dlp argv from a url and options
+(it never emits ``--print`` — the job runner appends that itself);
+normalize_url() canonicalizes YouTube watch/playlist urls and rejects
+non-YouTube hosts.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import os
 import re
 import shutil
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 __all__ = [
     "ResolutionError",
@@ -23,6 +28,8 @@ __all__ = [
     "resolve_ffmpeg",
     "validate_options",
     "format_selector",
+    "build_command",
+    "normalize_url",
 ]
 
 
@@ -74,6 +81,15 @@ _PLAYLIST_MODES = ("all", "range", "none")
 _COOKIES_BROWSERS = ("none", "firefox", "chrome", "chromium", "edge",
                      "brave", "opera", "vivaldi", "safari")
 _RANGE_RE = re.compile(r"^\d+(-\d+)?$")
+# YouTube hosts accepted by normalize_url, plus the canonical output host.
+_YT_HOSTS = frozenset({
+    "youtube.com", "www.youtube.com", "m.youtube.com",
+    "youtube-nocookie.com",
+})
+_CANONICAL_HOST = "www.youtube.com"
+# A video id is exactly 11 chars from this alphabet; fullmatch (not match)
+# so a trailing newline cannot sneak past the $.
+_VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
 def validate_options(options: dict) -> list[str]:
@@ -151,3 +167,146 @@ def format_selector(options: dict) -> str:
         return (f"bestvideo[height<={quality}][ext=mp4]+bestaudio[ext=m4a]"
                 f"/bestvideo[height<={quality}]+bestaudio/best")
     return f"bestvideo[height<={quality}]+bestaudio/best"
+
+
+def normalize_url(url: str) -> str:
+    """Canonicalize a YouTube watch/shorts/embed/playlist url.
+
+    Returns ``https://www.youtube.com/watch?v=<id>`` for the accepted
+    video patterns, or the canonical playlist url for ``/playlist?list=X``.
+    Other paths on a YouTube host are returned unchanged.
+
+    Raises ValueError("not a YouTube URL") for a host outside
+    ``_YT_HOSTS``/youtu.be, and ValueError for a video pattern whose id
+    does not match ``[A-Za-z0-9_-]{11}``.
+    """
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    is_youtube = host in _YT_HOSTS or host == "youtu.be"
+    if not is_youtube:
+        raise ValueError("not a YouTube URL")
+
+    path = parsed.path or "/"
+    segments = [s for s in path.split("/") if s]
+
+    # youtu.be/<id> — the id is the whole (first) path segment.
+    if host == "youtu.be":
+        video_id = segments[0] if segments else ""
+        if not _VIDEO_ID_RE.fullmatch(video_id):
+            raise ValueError("not a YouTube URL")
+        return f"https://{_CANONICAL_HOST}/watch?v={video_id}"
+
+    # /watch?v=<id> — extra query params (t, list, ...) are dropped.
+    if segments and segments[0] == "watch":
+        video_id = (parse_qs(parsed.query).get("v") or [""])[0]
+        if not _VIDEO_ID_RE.fullmatch(video_id):
+            raise ValueError("not a YouTube URL")
+        return f"https://{_CANONICAL_HOST}/watch?v={video_id}"
+
+    # /shorts/<id> and /embed/<id> — query params (controls, rel, ...) dropped.
+    if segments and segments[0] in ("shorts", "embed"):
+        video_id = segments[1] if len(segments) > 1 else ""
+        if not _VIDEO_ID_RE.fullmatch(video_id):
+            raise ValueError("not a YouTube URL")
+        return f"https://{_CANONICAL_HOST}/watch?v={video_id}"
+
+    # /playlist?list=<id> — canonicalize host, keep the list param.
+    if segments and segments[0] == "playlist":
+        playlist_id = (parse_qs(parsed.query).get("list") or [""])[0]
+        if playlist_id:
+            return (f"https://{_CANONICAL_HOST}/playlist"
+                    f"?list={playlist_id}")
+        return url
+
+    # Any other YouTube path (feed, results, channel, root, ...) unchanged.
+    return url
+
+
+def build_command(url: str, options: dict, ytdlp: str,
+                  ffmpeg: str | None = None) -> list[str]:
+    """Assemble the yt-dlp argv for ``url`` under ``options``.
+
+    Follows the pinned assembly order: binary + ``--newline``, playlist
+    mode, ``-f`` selector, merge-output-format, subtitle flags, cookies,
+    ``-P`` output dir, ``--output`` template, restrict-filenames,
+    postprocess flags, ``--ffmpeg-location`` (only when the ffmpeg
+    binary's directory is not already on PATH), then the url last.
+
+    ``--print`` is deliberately never emitted; the job runner appends
+    ``--print after_move:filepath`` itself.
+    """
+    args: list[str] = [ytdlp, "--newline"]
+
+    # 2. playlist mode
+    playlist = options.get("playlist") or {}
+    pl_mode = playlist.get("mode")
+    if pl_mode == "none":
+        args.append("--no-playlist")
+    elif pl_mode == "range":
+        args += ["--playlist-items", str(playlist.get("range") or "")]
+    # "all" (or missing) emits nothing
+
+    # 3. format selector
+    args += ["-f", format_selector(options)]
+
+    # 4. container (anything but "same" forces a merge output format)
+    container = options.get("container")
+    if container and container != "same":
+        args += ["--merge-output-format", str(container)]
+
+    # 5. subtitles
+    subtitles = options.get("subtitles") or {}
+    sub_mode = subtitles.get("mode")
+    if sub_mode and sub_mode != "none":
+        args.append("--write-subs")
+        if subtitles.get("auto"):
+            args.append("--write-auto-subs")
+        if sub_mode == "sidecar":
+            sidecar = subtitles.get("sidecar_format") or "srt"
+            args += ["--convert-subs", str(sidecar)]
+        elif sub_mode == "embed":
+            args.append("--embed-subs")
+        langs = subtitles.get("langs") or []
+        if langs:
+            args += ["--sub-langs", ",".join(str(lang) for lang in langs)]
+
+    # 6. cookies from browser
+    browser = (options.get("cookies") or {}).get("browser")
+    if browser and browser != "none":
+        args += ["--cookies-from-browser", str(browser)]
+
+    # 7. output directory (always; expanduser so ~ works)
+    output = options.get("output") or {}
+    out_dir = output.get("dir")
+    args += ["-P", os.path.expanduser(str(out_dir)) if out_dir else ""]
+
+    # 8. output template (always); subfolder prefixes the template
+    template = str(output.get("template") or "")
+    subfolder = output.get("subfolder")
+    if subfolder == "channel":
+        template = "%(channel)s/" + template
+    elif subfolder == "playlist":
+        template = "%(playlist_title)s/" + template
+    args += ["--output", template]
+
+    # 9. restrict filenames
+    if output.get("restrict_filenames"):
+        args.append("--restrict-filenames")
+
+    # 10. postprocess flags
+    postprocess = options.get("postprocess") or {}
+    if postprocess.get("embed_thumbnail"):
+        args.append("--embed-thumbnail")
+    if postprocess.get("add_metadata"):
+        args.append("--add-metadata")
+
+    # 11. ffmpeg location, only when its dir is not already on PATH
+    if ffmpeg is not None:
+        ffmpeg_dir = str(Path(ffmpeg).parent)
+        path_dirs = os.environ.get("PATH", "").split(os.pathsep)
+        if ffmpeg_dir not in path_dirs:
+            args += ["--ffmpeg-location", ffmpeg_dir]
+
+    # 12. the url is always the final element
+    args.append(url)
+    return args
