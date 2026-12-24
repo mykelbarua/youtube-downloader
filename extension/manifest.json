@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "YTD — YouTube Downloader",
   "version": "0.1.0",
-  "permissions": ["contextMenus", "storage"],
+  "permissions": ["contextMenus", "storage", "activeTab"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
   "background": {
     "service_worker": "background.js",
