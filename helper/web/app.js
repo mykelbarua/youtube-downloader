@@ -15,12 +15,17 @@
   const POLL_MS = 2000;
   const TOKEN_REJECTED = "Token rejected — check Settings";
   const DEFAULT_TEMPLATE = "%(title)s [%(id)s].%(ext)s";
+  // Heights accepted by the daemon's validator (ytdlp._QUALITIES minus
+  // best/audio). Probe heights outside this ladder are not offered: the
+  // API would reject them, and "Best" already covers lower-res sources.
+  const QUALITY_LADDER = ["2160", "1440", "1080", "720", "480", "360"];
 
   const state = {
     tab: "add",
     settings: null,
     probe: null,
     probeUrl: "",
+    probeSeq: 0,
     pollTimer: null,
     pollGen: 0,
   };
@@ -201,12 +206,17 @@
   // -- Add tab ------------------------------------------------------------
 
   async function probeCurrentUrl() {
+    if ($("probe-btn").disabled) return;  // one probe at a time
     const url = $("url-input").value.trim();
     const addBtn = $("add-btn");
     if (!url) {
       setResult("probe-result", "Paste a YouTube URL first.", "error");
       return;
     }
+    state.probeSeq += 1;
+    const seq = state.probeSeq;
+    state.probe = null;
+    state.probeUrl = "";
     $("probe-btn").disabled = true;
     addBtn.disabled = true;
     $("add-queue-link").hidden = true;
@@ -217,6 +227,7 @@
       ensureSettings(),
       api("GET", "/api/probe?url=" + encodeURIComponent(url)),
     ]);
+    if (seq !== state.probeSeq) return;  // superseded (URL changed mid-flight)
     const cfg = results[0];
     const res = results[1];
     $("probe-btn").disabled = false;
@@ -268,9 +279,10 @@
     addOption(quality, "best", "Best");
     const heights = [];
     for (const item of fields.qualities || []) {
-      if (typeof item.height === "number" && heights.indexOf(item.height) === -1) {
-        heights.push(item.height);
-      }
+      const height = item && item.height;
+      if (typeof height !== "number" || heights.indexOf(height) !== -1) continue;
+      if (QUALITY_LADDER.indexOf(String(height)) === -1) continue;
+      heights.push(height);
     }
     heights.sort((a, b) => b - a);
     for (const height of heights) {
@@ -427,7 +439,12 @@
     const generation = state.pollGen;
     const tick = async () => {
       if (generation !== state.pollGen || !queueVisible()) return;
-      await refreshQueue();
+      try {
+        await refreshQueue();
+      } catch (err) {
+        // A rendering exception must never kill the poll chain silently.
+        setResult("queue-status", "Queue refresh failed — retrying.", "error");
+      }
       if (generation !== state.pollGen || !queueVisible()) return;
       state.pollTimer = setTimeout(tick, POLL_MS);
     };
@@ -440,7 +457,11 @@
       setResult("queue-status", res.message, "error");
       return;
     }
-    renderQueue(res.data.jobs || []);
+    try {
+      renderQueue(res.data.jobs || []);
+    } catch (err) {
+      setResult("queue-status", "Could not render the queue.", "error");
+    }
   }
 
   function renderQueue(jobs) {
@@ -555,9 +576,15 @@
     const actions = el("td", "cell-actions");
     const again = el("button", "btn small", "Re-download");
     again.type = "button";
-    again.addEventListener("click", () => {
-      navigate("#add?url=" + encodeURIComponent(job.url || ""));
-    });
+    const url = typeof job.url === "string" ? job.url : "";
+    if (url) {
+      again.addEventListener("click", () => {
+        navigate("#add?url=" + encodeURIComponent(url));
+      });
+    } else {
+      again.disabled = true;
+      again.title = "No URL recorded for this job";
+    }
     const reveal = el("button", "btn small", "Reveal");
     reveal.type = "button";
     reveal.addEventListener("click", () => revealJob(job.id));
@@ -656,13 +683,19 @@
                 "Output directory must not be empty.", "error");
       return null;
     }
+    const template = $("set-output-template").value.trim();
+    if (!template) {
+      setResult("settings-result",
+                "Filename template must not be empty.", "error");
+      return null;
+    }
     return {
       port: port,
       concurrency: concurrency,
       output: {
         dir: dir,
         subfolder: $("set-output-subfolder").value,
-        template: $("set-output-template").value.trim(),
+        template: template,
         restrict_filenames: $("set-restrict-filenames").checked,
       },
       quality: $("set-quality").value,
@@ -764,9 +797,14 @@
     });
     $("probe-btn").addEventListener("click", probeCurrentUrl);
     $("url-input").addEventListener("input", () => {
-      if (state.probe && $("url-input").value.trim() !== state.probeUrl) {
+      const changed = state.probe
+        && $("url-input").value.trim() !== state.probeUrl;
+      if (changed || $("probe-btn").disabled) {
+        // Drop the stale result and any probe still in flight for the old URL.
+        state.probeSeq += 1;
         state.probe = null;
         state.probeUrl = "";
+        $("probe-btn").disabled = false;
         $("add-btn").disabled = true;
         setResult("probe-result", "URL changed — press Probe again.", "muted");
       }

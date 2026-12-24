@@ -163,8 +163,9 @@ class WebUiServerTest(unittest.TestCase):
         self.assertIn("Manual", html)
         self.assertIn("Auto-generated", html)
         self.assertIn("Add to queue", html)
-        self.assertIn("Re-download", html + self.asset("app.js"))
-        self.assertIn("Reveal", self.asset("app.js"))
+        js = self.asset("app.js")
+        self.assertIn("Re-download", js)
+        self.assertIn("Reveal", js)
         for heading in ("Date", "Title", "Status", "Size"):
             self.assertIn("<th>%s</th>" % heading, html)
         self.assertIn('href="style.css"', html)
@@ -244,6 +245,26 @@ class WebUiServerTest(unittest.TestCase):
         js = self.asset("app.js")
         self.assertIn("job_not_found", js)
         self.assertIn("already finished", js)
+
+    def test_app_js_quality_select_filtered_to_pinned_ladder(self):
+        js = self.asset("app.js")
+        self.assertIn(
+            'QUALITY_LADDER = ["2160", "1440", "1080", "720", "480", "360"]',
+            js)
+        self.assertIn("QUALITY_LADDER.indexOf(String(height)) === -1", js)
+
+    def test_app_js_review_guards(self):
+        js = self.asset("app.js")
+        # Add tab: single-flight probe, stale responses discarded by counter.
+        self.assertIn('if ($("probe-btn").disabled) return;', js)
+        self.assertIn("state.probeSeq += 1", js)
+        self.assertIn("if (seq !== state.probeSeq) return;", js)
+        # Settings: an empty filename template is rejected client-side.
+        self.assertIn("Filename template must not be empty.", js)
+        # History: rows without a url disable Re-download.
+        self.assertIn("No URL recorded for this job", js)
+        # Queue poll tick survives a rendering exception.
+        self.assertIn("Queue refresh failed — retrying.", js)
 
     def test_app_js_banner_and_token_copy(self):
         js = self.asset("app.js")
