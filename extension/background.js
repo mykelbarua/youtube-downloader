@@ -8,6 +8,7 @@ var DEFAULT_BASE = "http://127.0.0.1:8756";
 var BADGE_COLOR = "#c4302b";
 var EMBED_KEY_PREFIX = "embeds_";
 var MENU_ID = "ytd-download";
+var HEALTH_TIMEOUT_MS = 3000;
 
 function embedsKey(tabId) {
   return EMBED_KEY_PREFIX + tabId;
@@ -41,12 +42,20 @@ function normalizeBase(value) {
 }
 
 function helperIsUp(base) {
-  return fetch(base + "/api/health")
+  var controller = new AbortController();
+  var timer = setTimeout(function () {
+    controller.abort();
+  }, HEALTH_TIMEOUT_MS);
+  return fetch(base + "/api/health", { signal: controller.signal })
     .then(function (response) {
       return response.ok;
     })
     .catch(function () {
       return false;
+    })
+    .then(function (up) {
+      clearTimeout(timer);
+      return up;
     });
 }
 
@@ -87,6 +96,12 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === "ytd-embeds") {
+    // Only the top frame reports: content.js runs in every frame
+    // (all_frames: true), and subframes would otherwise overwrite the tab's
+    // list with [] and clear the badge.
+    if (sender.frameId !== 0) {
+      return false;
+    }
     var tabId = sender.tab && sender.tab.id;
     if (typeof tabId !== "number") {
       return false;
@@ -141,7 +156,7 @@ chrome.contextMenus.onClicked.addListener(function (info) {
   if (!info || info.menuItemId !== MENU_ID) {
     return;
   }
-  var url = info.srcUrl || info.linkUrl;
+  var url = info.srcUrl || info.linkUrl || info.frameUrl;
   if (!url) {
     return;
   }
