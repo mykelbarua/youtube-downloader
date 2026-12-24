@@ -14,6 +14,7 @@ MANIFEST="${HOME}/.config/ytd-helper/install.conf"
 ASSUME_YES=0
 DATA_DIR_SET=0
 BIN_DIR_SET=0
+CANON_DATA=""
 
 say() { printf '%s\n' "$*"; }
 
@@ -70,6 +71,44 @@ expand_tilde() {
   esac
 }
 
+validate_data_dir() {
+  # Set CANON_DATA; return 0 only when DATA_DIR is a canonicalized, confirmed
+  # ytd-helper data directory that is safe to delete. Refusals return 1.
+  local canon_home canon_data unsafe=""
+  if [ -z "$DATA_DIR" ]; then
+    printf 'error: refusing to remove empty data directory path\n' >&2
+    return 1
+  fi
+  if [ ! -d "$DATA_DIR" ]; then
+    printf 'error: refusing to remove %s: not a directory\n' "$DATA_DIR" >&2
+    return 1
+  fi
+  # Canonicalize both sides so symlinked homes and `..` cannot dodge the guards.
+  canon_home="$HOME"
+  if [ -d "$HOME" ]; then
+    canon_home=$(cd "$HOME" 2>/dev/null && pwd -P) || canon_home="$HOME"
+  fi
+  canon_data=$(cd "$DATA_DIR" 2>/dev/null && pwd -P) || canon_data=""
+  if [ -z "$canon_data" ] || [ "$canon_data" = "/" ] || [ "$canon_data" = "$canon_home" ]; then
+    unsafe=1
+  elif [ -n "$canon_home" ] && [ "$canon_home" != "/" ]; then
+    case "$canon_home" in
+      "$canon_data"/*) unsafe=1 ;; # DATA_DIR is an ancestor of HOME
+    esac
+  fi
+  if [ -n "$unsafe" ]; then
+    printf 'error: refusing to remove unsafe data directory: %s\n' "$canon_data" >&2
+    return 1
+  fi
+  # Positive marker: only a directory laid out by install.sh may be deleted.
+  if [ ! -f "$canon_data/app/ytd_helper/__init__.py" ]; then
+    printf 'error: refusing to remove %s: not a ytd-helper data directory (missing app/ytd_helper/__init__.py)\n' "$canon_data" >&2
+    return 1
+  fi
+  CANON_DATA=$canon_data
+  return 0
+}
+
 # Paths recorded by install.sh (explicit flags above win).
 if [ -f "$MANIFEST" ]; then
   key=""
@@ -117,40 +156,41 @@ else
   say "Wrapper not found (nothing to remove): $WRAPPER"
 fi
 
-# 3. data directory — ask unless --yes. Only $DATA_DIR is removed; the
-# configured download folders live elsewhere and are never touched.
-remove_data=1
-if [ "$ASSUME_YES" -eq 0 ]; then
-  reply=""
-  printf 'Remove data directory %s (installed app, history, managed binaries)? [y/N] ' "$DATA_DIR"
-  read -r reply || true
-  case "$reply" in
-    [yY]|[yY][eE][sS]) remove_data=1 ;;
-    *)
-      remove_data=0
-      say "Kept data directory: $DATA_DIR"
-      ;;
-  esac
-fi
+# 3. data directory — ask unless --yes. Only a confirmed ytd-helper data
+# directory is removed; the configured download folders live elsewhere and
+# are never touched.
+exit_code=0
+manifest_stale=0
 
-if [ "$remove_data" -eq 1 ]; then
-  case "$DATA_DIR" in
-    ""|"/"|"$HOME"|"$HOME/")
-      printf 'error: refusing to remove unsafe data directory: %q\n' "$DATA_DIR" >&2
-      manifest_stale=0
-      ;;
-    *)
-      if [ -e "$DATA_DIR" ]; then
-        rm -rf -- "$DATA_DIR"
-        say "Removed data directory: $DATA_DIR"
-      else
-        say "Data directory not found (nothing to remove): $DATA_DIR"
-      fi
-      manifest_stale=1
-      ;;
-  esac
+if [ -z "$DATA_DIR" ]; then
+  printf 'error: refusing to remove empty data directory path\n' >&2
+  exit_code=1
+elif [ ! -e "$DATA_DIR" ] && [ ! -L "$DATA_DIR" ]; then
+  say "Data directory not found (nothing to remove): $DATA_DIR"
+  manifest_stale=1
 else
-  manifest_stale=0
+  remove_data=1
+  if [ "$ASSUME_YES" -eq 0 ]; then
+    reply=""
+    printf 'Remove data directory %s (installed app, history, managed binaries)? [y/N] ' "$DATA_DIR"
+    read -r reply || true
+    case "$reply" in
+      [yY]|[yY][eE][sS]) remove_data=1 ;;
+      *)
+        remove_data=0
+        say "Kept data directory: $DATA_DIR"
+        ;;
+    esac
+  fi
+  if [ "$remove_data" -eq 1 ]; then
+    if validate_data_dir; then
+      rm -rf -- "$CANON_DATA"
+      say "Removed data directory: $DATA_DIR"
+      manifest_stale=1
+    else
+      exit_code=1
+    fi
+  fi
 fi
 
 # 4. install manifest — kept while the data dir it points at still exists,
@@ -167,4 +207,9 @@ if [ -f "${HOME}/.config/ytd-helper/config.json" ]; then
   say "Kept config: ${HOME}/.config/ytd-helper/config.json (settings and auth token)"
 fi
 
-say "Uninstall complete."
+if [ "$exit_code" -eq 0 ]; then
+  say "Uninstall complete."
+else
+  printf 'Uninstall incomplete: data directory was not removed (see error above).\n' >&2
+fi
+exit "$exit_code"

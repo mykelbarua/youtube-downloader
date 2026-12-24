@@ -165,14 +165,16 @@ check_python() {
   say "python3 $py_ver OK"
 }
 
-copy_helper() {
-  local src="$SCRIPT_DIR/helper"
-  if [ ! -f "$src/ytd_helper/__init__.py" ]; then
-    die "helper/ not found next to install.sh (looked in $src) — run install.sh from the youtube-downloader checkout"
+check_helper_source() {
+  if [ ! -f "$SCRIPT_DIR/helper/ytd_helper/__init__.py" ]; then
+    die "helper/ not found next to install.sh (looked in $SCRIPT_DIR/helper) — run install.sh from the youtube-downloader checkout"
   fi
+}
+
+copy_helper() {
   say "Copying helper to $DATA_DIR/app"
   rm -rf "$DATA_DIR/app"
-  cp -a "$src" "$DATA_DIR/app"
+  cp -a "$SCRIPT_DIR/helper" "$DATA_DIR/app"
 }
 
 ensure_ytdlp() {
@@ -248,7 +250,7 @@ write_wrapper() {
   mkdir -p "$BIN_DIR"
   cat > "$wrapper" <<EOF
 #!/bin/sh
-exec env PYTHONPATH="$DATA_DIR/app" python3 -m ytd_helper "\$@"
+exec env PYTHONPATH="$DATA_DIR/app" python3 -m ytd_helper --data-dir "$DATA_DIR" "\$@"
 EOF
   chmod +x "$wrapper"
   say "Wrapper: $wrapper"
@@ -314,7 +316,9 @@ smoke_test() {
   local log="$WORK_TMP/smoke.log"
   local i ok=1
   say "Smoke test: starting helper on port $SMOKE_PORT..."
-  "$BIN_DIR/ytd-helper" --foreground --port "$SMOKE_PORT" --data-dir "$DATA_DIR" >"$log" 2>&1 &
+  # Run the wrapper the way the systemd unit does (no --data-dir flag): the
+  # wrapper itself supplies the installed data directory.
+  "$BIN_DIR/ytd-helper" --foreground --port "$SMOKE_PORT" >"$log" 2>&1 &
   SMOKE_PID=$!
   i=1
   while [ "$i" -le 5 ]; do
@@ -368,10 +372,12 @@ if [ "$UPDATE_YTDLP" -eq 1 ]; then
   exit 0
 fi
 
+check_python
+check_helper_source
+
 DATA_DIR=$(abs_dir "$DATA_DIR")
 BIN_DIR=$(abs_dir "$BIN_DIR")
 
-check_python
 copy_helper
 ensure_ytdlp
 ensure_ffmpeg
