@@ -35,7 +35,9 @@ If you installed the systemd user service, also check
 You can also change the port in the web UI **Settings → Port**, but a port
 change only takes effect after you restart the helper. The same applies to a
 **Concurrency** change — the worker pool is created at startup, so a new
-concurrency also takes effect after a restart.
+concurrency also takes effect after a restart. **Parallel fragments** is
+different: each new job carries the current value, so saving it applies to the
+next download immediately (no restart).
 
 ---
 

@@ -145,6 +145,14 @@ def validate_options(options: dict) -> list[str]:
     if container not in _CONTAINERS:
         errors.append("container must be one of " + ", ".join(_CONTAINERS))
 
+    # fragments is optional (missing = default 4) but when present it must
+    # be a real int (bool is rejected) between 1 and 16.
+    if "fragments" in options:
+        fragments = options["fragments"]
+        if isinstance(fragments, bool) or not isinstance(fragments, int) \
+                or not 1 <= fragments <= 16:
+            errors.append("fragments must be an integer between 1 and 16")
+
     subtitles = options.get("subtitles") or {}
     mode = subtitles.get("mode")
     if mode not in _SUBTITLE_MODES:
@@ -288,7 +296,8 @@ def build_command(url: str, options: dict, ytdlp: str,
     mode, ``-f`` selector, merge-output-format, subtitle flags, cookies,
     ``-P`` output dir, ``--output`` template, restrict-filenames,
     postprocess flags, ``--ffmpeg-location`` (only when the ffmpeg
-    binary's directory is not already on PATH), then the url last.
+    binary's directory is not already on PATH), ``-N`` parallel
+    fragments (only when fragments > 1), then the url last.
 
     ``--print`` is deliberately never emitted; the job runner appends
     ``--print after_move:filepath`` itself.
@@ -386,6 +395,11 @@ def build_command(url: str, options: dict, ytdlp: str,
         if ffmpeg_dir not in path_dirs:
             args += ["--ffmpeg-location", ffmpeg_dir]
 
-    # 12. the url is always the final element
+    # 12. parallel fragments (yt-dlp -N); 1 disables parallelism
+    fragments = options.get("fragments", 4)
+    if int(fragments) > 1:
+        args += ["-N", str(fragments)]
+
+    # 13. the url is always the final element
     args.append(url)
     return args

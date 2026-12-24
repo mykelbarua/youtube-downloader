@@ -30,6 +30,7 @@ RICH_OPTIONS = {
     "quality": "720",
     "codec": "compatible",
     "container": "mkv",
+    "fragments": 8,
     "subtitles": {"langs": ["en", "bn"], "auto": True, "mode": "sidecar",
                   "sidecar_format": "srt"},
     "playlist": {"mode": "range", "range": "3-10"},
@@ -46,7 +47,7 @@ class GoldenFixtureTest(unittest.TestCase):
 
     def test_golden_cases(self):
         cases = json.loads(FIXTURE.read_text(encoding="utf-8"))
-        self.assertGreaterEqual(len(cases), 9)
+        self.assertGreaterEqual(len(cases), 11)
         for case in cases:
             with self.subTest(case=case["name"]):
                 args = ytdlp.build_command(case["url"], case["options"], YT)
@@ -144,8 +145,23 @@ class BuildCommandTest(unittest.TestCase):
             "--output", "%(channel)s/%(title)s.%(ext)s",
             "--restrict-filenames",
             "--embed-thumbnail", "--add-metadata",
+            "-N", "8",
             URL,
         ])
+
+    def test_missing_fragments_defaults_to_four(self):
+        # Missing fragments means the default 4: -N 4 right before the url.
+        args = ytdlp.build_command(URL, {"quality": "best"}, YT)
+        self.assertEqual(args[-3:], ["-N", "4", URL])
+
+    def test_fragments_one_omits_the_flag(self):
+        args = ytdlp.build_command(URL, {"fragments": 1}, YT)
+        self.assertNotIn("-N", args)
+        self.assertEqual(args[-1], URL)
+
+    def test_fragments_eight_adds_flag_before_url(self):
+        args = ytdlp.build_command(URL, {"fragments": 8}, YT)
+        self.assertEqual(args[-3:], ["-N", "8", URL])
 
     def test_never_emits_print(self):
         for options in (RICH_OPTIONS, {}):
@@ -155,14 +171,17 @@ class BuildCommandTest(unittest.TestCase):
                 self.assertNotIn("after_move:filepath", args)
 
     def test_missing_sections_emit_only_unconditional_flags(self):
-        # -P and --output are always emitted; format_selector falls
-        # back to best+compatible for an empty options dict.
+        # -P, --output and the default -N 4 are always emitted;
+        # format_selector falls back to best+compatible for an empty
+        # options dict.
         args = ytdlp.build_command(URL, {}, YT)
         self.assertEqual(args, [
             YT, "--newline",
             "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]"
                   "/bestvideo*+bestaudio/best",
-            "-P", "", "--output", "", URL,
+            "-P", "", "--output", "",
+            "-N", "4",
+            URL,
         ])
 
     def test_sidecar_without_format_defaults_to_srt(self):
@@ -224,8 +243,9 @@ class FfmpegLocationTest(unittest.TestCase):
 
     def test_off_path_adds_location_before_url(self):
         args = ytdlp.build_command(URL, {}, YT, ffmpeg=self.ffmpeg)
-        self.assertEqual(args[-3:],
-                         ["--ffmpeg-location", self.parent, URL])
+        # -N (default 4) still sits right before the url, after ffmpeg.
+        self.assertEqual(args[-5:],
+                         ["--ffmpeg-location", self.parent, "-N", "4", URL])
 
     def test_on_path_omits_location(self):
         os.environ["PATH"] = (self.parent + os.pathsep

@@ -147,7 +147,9 @@ once the server is up). The helper binds `127.0.0.1` only.
   application (only paths recorded in the history DB are opened).
 - **Settings** — port (takes effect after a helper restart), concurrency
   (default 2 parallel downloads; the rest queue; also takes effect after a
-  helper restart), default quality/codec/container, cookie browser, output
+  helper restart), parallel fragments (default 4 fragments per download via
+  `yt-dlp -N`; 1 disables parallelism; applies to new jobs immediately),
+  default quality/codec/container, cookie browser, output
   directory/subfolder/filename template/restrict-filenames, subtitle defaults,
   playlist defaults, post-processing defaults, and the **API token** (display
   + **Copy**) used to pair the extension.
@@ -267,6 +269,7 @@ queueing. Defaults come from `config.py` / the Settings tab.
 | `quality` | `best`, `2160`, `1440`, `1080`, `720`, `480`, `360`, `audio` | `best` | Target maximum height (`bestvideo[height<=N]…`), `best` for the best available, or `audio` for audio-only (`bestaudio/best`). |
 | `codec` | `compatible`, `best` | `compatible` | `compatible` prefers MP4 video + M4A audio; the selector restricts containers, not codecs — the MP4 video may be H.264, AV1 or VP9 (commonly H.264; audio is AAC in M4A). `best` ignores container preference for the highest quality. |
 | `container` | `mp4`, `mkv`, `webm`, `same` | `mp4` | Merged output container (`--merge-output-format`); `same` leaves yt-dlp's default. Embedding subtitles into `webm` is rejected. |
+| `fragments` | integer `1`–`16` | `4` | Parallel fragment downloads, passed to yt-dlp as `-N <n>` (only when > 1). Default `4`; `1` disables parallelism and emits no `-N` flag. Optional in a job payload (missing means `4`); any other type/range is rejected with `400`. The web UI Add tab and the extension popup send the current default (Settings → Parallel fragments / extension options) with each new job, so changes apply immediately without a restart; the `yt-dlp -J` probe is unaffected. |
 | `subtitles.langs` | list of language codes from the probe, e.g. `["en","bn"]` | `[]` | Subtitle languages to fetch. Required (or `subtitles.auto`) when mode is not `none`. |
 | `subtitles.auto` | boolean | `false` | Also download auto-generated captions (`--write-auto-subs`). |
 | `subtitles.mode` | `none`, `sidecar`, `embed` | `none` | No subtitles, sidecar files next to the video, or embedded into the container. |
@@ -349,7 +352,8 @@ only (v1 scope).
   subdirectory). `output.subfolder` is limited to `none`/`channel`/
   `playlist`.
 - **Settings validation.** `PUT /api/settings` type-, range- and enum-checks
-  its payload (`port` 1–65535, `concurrency` 1–16, booleans, enum values,
+  its payload (`port` 1–65535, `concurrency` 1–16, `fragments` 1–16,
+  booleans, enum values,
   subtitle language lists, safe templates) and rejects bad bodies with `400`
   without persisting them.
 - **No telemetry.** The only outbound requests are to YouTube (via yt-dlp)
@@ -390,11 +394,12 @@ node --test extension/tests/*.test.js
 bash tests/test-install.sh
 ```
 
-- `helper/tests` — 177 `unittest` tests covering config, binary resolution,
+- `helper/tests` — 184 `unittest` tests covering config, binary resolution,
   option validation, yt-dlp command building, store, probe, job runner, HTTP
   server, CLI and web UI surface.
-- `extension/tests` — 43 Node tests for the URL helpers, the yt-dlp command
-  builder, popup subtitle-mode coercion and probe cookie forwarding, sharing
+- `extension/tests` — 55 Node tests for the URL helpers, the yt-dlp command
+  builder, popup subtitle-mode coercion, parallel-fragments wiring and probe
+  cookie forwarding, sharing
   golden cases with Python in `tests/fixtures/option-cases.json`.
 - `tests/test-install.sh` — offline installer/uninstaller test (63 checks; fake
   `yt-dlp`/`systemctl`, no network, including installer/uninstaller safety

@@ -15,6 +15,7 @@ VALID_OPTIONS = {
     "quality": "best",
     "codec": "compatible",
     "container": "mp4",
+    "fragments": 4,
     "subtitles": {"langs": [], "auto": False, "mode": "none",
                   "sidecar_format": "srt"},
     "playlist": {"mode": "all", "range": ""},
@@ -214,6 +215,22 @@ class ValidateOptionsTest(unittest.TestCase):
         joined = join_errors(errors)
         self.assertIn("quality must be one of", joined)
         self.assertIn("codec must be one of", joined)
+
+    def test_fragments_optional_but_bounded_int(self):
+        # Missing fragments is fine: build_command defaults to 4.
+        opts = make_options()
+        del opts["fragments"]
+        self.assertEqual(ytdlp.validate_options(opts), [])
+        for good in (1, 4, 16):
+            with self.subTest(fragments=good):
+                self.assertEqual(
+                    ytdlp.validate_options(make_options(fragments=good)), [])
+        for bad in (0, 17, -1, "4", "8", 4.0, None, True, False):
+            with self.subTest(fragments=bad):
+                errors = ytdlp.validate_options(make_options(fragments=bad))
+                self.assertIn(
+                    "fragments must be an integer between 1 and 16",
+                    join_errors(errors))
 
 
 class FormatSelectorTest(unittest.TestCase):

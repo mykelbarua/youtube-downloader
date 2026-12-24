@@ -117,6 +117,12 @@
     if (hasOption(select, value)) select.value = value;
   }
 
+  // Parallel fragments passed to yt-dlp as -N (1 disables parallelism).
+  // Mirrors the daemon's range: integer 1..16, default 4.
+  function fragmentCount(value) {
+    return Number.isInteger(value) && value >= 1 && value <= 16 ? value : 4;
+  }
+
   // -- routing ------------------------------------------------------------
 
   function parseHash() {
@@ -373,6 +379,7 @@
       quality: $("quality").value || "best",
       codec: $("codec").value,
       container: $("container").value,
+      fragments: fragmentCount(cfg.fragments),
       subtitles: {
         langs: langs,
         auto: auto,
@@ -643,6 +650,8 @@
     $("set-port").value = cfg.port === undefined ? "" : String(cfg.port);
     $("set-concurrency").value =
       cfg.concurrency === undefined ? "" : String(cfg.concurrency);
+    $("set-fragments").value =
+      cfg.fragments === undefined ? "" : String(cfg.fragments);
     if (cfg.quality) pick($("set-quality"), cfg.quality);
     if (cfg.codec) pick($("set-codec"), cfg.codec);
     if (cfg.container) pick($("set-container"), cfg.container);
@@ -683,6 +692,13 @@
                 "Concurrency must be a whole number of at least 1.", "error");
       return null;
     }
+    const fragments = Number.parseInt($("set-fragments").value, 10);
+    if (!Number.isInteger(fragments) || fragments < 1 || fragments > 16) {
+      setResult("settings-result",
+                "Parallel fragments must be a whole number from 1 to 16.",
+                "error");
+      return null;
+    }
     const dir = $("set-output-dir").value.trim();
     if (!dir) {
       setResult("settings-result",
@@ -698,6 +714,7 @@
     return {
       port: port,
       concurrency: concurrency,
+      fragments: fragments,
       output: {
         dir: dir,
         subfolder: $("set-output-subfolder").value,

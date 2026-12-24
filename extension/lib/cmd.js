@@ -58,11 +58,12 @@
   /**
    * Build a runnable shell command for `url` under `options`.
    *
-   * Assembly order mirrors build_command() steps 1-12: yt-dlp + --newline,
+   * Assembly order mirrors build_command() steps 1-13: yt-dlp + --newline,
    * playlist mode, -f selector, merge-output-format, subtitle flags,
    * cookies, -P output dir, --output template, restrict-filenames,
-   * postprocess flags, then the url last. --print is never emitted (the
-   * helper's job runner appends it itself). No --ffmpeg-location is added:
+   * postprocess flags, -N parallel fragments (when > 1), then the url
+   * last. --print is never emitted (the helper's job runner appends it
+   * itself). No --ffmpeg-location is added:
    * Python only emits it when given an ffmpeg path (default None), and the
    * popup has no way to know the helper's ffmpeg path.
    */
@@ -146,7 +147,19 @@
       parts.push("--add-metadata");
     }
 
-    // 12. the url is always the final element
+    // 12. parallel fragments (yt-dlp -N); >1 adds -N <n>, 1 disables it
+    // (missing/null means the default 4, matching Python's
+    // options.get("fragments", 4))
+    var fragments =
+      opts.fragments === undefined || opts.fragments === null
+        ? 4
+        : opts.fragments;
+    var fragmentCount = parseInt(fragments, 10);
+    if (fragmentCount > 1) {
+      parts.push("-N", shellQuote(fragmentCount));
+    }
+
+    // 13. the url is always the final element
     parts.push(shellQuote(url));
     return parts.join(" ");
   }

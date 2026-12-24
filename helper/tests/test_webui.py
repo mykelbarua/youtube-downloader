@@ -47,7 +47,7 @@ JS_IDS = (
     "queue-status", "queue-list", "queue-empty",
     "history-status", "history-body",
     "settings-form", "settings-result", "settings-save",
-    "set-port", "set-concurrency", "set-quality", "set-codec",
+    "set-port", "set-concurrency", "set-fragments", "set-quality", "set-codec",
     "set-container", "set-output-dir", "set-output-subfolder",
     "set-output-template", "set-restrict-filenames",
     "set-sub-mode", "set-sub-auto", "set-sub-sidecar-format",
@@ -286,6 +286,22 @@ class WebUiServerTest(unittest.TestCase):
         self.assertIn("execCommand", js)
         self.assertIn('createElement("textarea")', js)
         self.assertIn("Port changes need a restart", self.asset("index.html"))
+
+    def test_settings_and_add_options_include_fragments(self):
+        html = self.asset("index.html")
+        js = self.asset("app.js")
+        self.assertIn("Parallel fragments", html)
+        self.assertIn('id="set-fragments"', html)
+        self.assertIn('id="set-fragments" type="number" min="1" max="16"',
+                      html)
+        # Settings form loads, validates and saves the field...
+        self.assertIn('$("set-fragments").value', js)
+        self.assertIn("Parallel fragments must be a whole number "
+                      "from 1 to 16.", js)
+        self.assertIn("fragments: fragments", js)
+        # ...and the Add tab sends the current setting (fallback 4) with
+        # every new job so it applies immediately, without a restart.
+        self.assertIn("fragments: fragmentCount(cfg.fragments)", js)
 
     def test_external_url_scanner_flags_only_foreign_hosts(self):
         self.assertEqual(

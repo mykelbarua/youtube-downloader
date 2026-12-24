@@ -22,6 +22,7 @@ const RICH_OPTIONS = {
   quality: "720",
   codec: "compatible",
   container: "mkv",
+  fragments: 8,
   subtitles: { langs: ["en", "bn"], auto: true, mode: "sidecar", sidecar_format: "srt" },
   playlist: { mode: "range", range: "3-10" },
   cookies: { browser: "firefox" },
@@ -34,8 +35,8 @@ const RICH_OPTIONS = {
   postprocess: { embed_thumbnail: true, add_metadata: true }
 };
 
-test("golden fixture has at least 9 cases", () => {
-  assert.ok(cases.length >= 9, `expected >= 9 cases, got ${cases.length}`);
+test("golden fixture has at least 11 cases", () => {
+  assert.ok(cases.length >= 11, `expected >= 11 cases, got ${cases.length}`);
 });
 
 for (const c of cases) {
@@ -70,8 +71,31 @@ test("full assembly order mirrors Python build_command", () => {
       "-P '~/Downloads'",
       "--output '%(channel)s/%(title)s.%(ext)s'",
       "--restrict-filenames --embed-thumbnail --add-metadata",
+      "-N '8'",
       "'https://www.youtube.com/watch?v=dQw4w9WgXcQ'"
     ].join(" ")
+  );
+});
+
+test("missing fragments defaults to -N 4 before the url", () => {
+  const cmd = YtdCmd.buildYtdlpCommand(URL, { quality: "best" });
+  assert.ok(
+    cmd.endsWith("-N '4' 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'"),
+    cmd
+  );
+});
+
+test("fragments 1 omits -N, fragments 8 emits -N '8'", () => {
+  const serial = YtdCmd.buildYtdlpCommand(URL, { fragments: 1 });
+  assert.ok(!serial.includes("-N"), serial);
+  assert.ok(
+    serial.endsWith("'https://www.youtube.com/watch?v=dQw4w9WgXcQ'"),
+    serial
+  );
+  const parallel = YtdCmd.buildYtdlpCommand(URL, { fragments: 8 });
+  assert.ok(
+    parallel.endsWith("-N '8' 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'"),
+    parallel
   );
 });
 
@@ -80,7 +104,7 @@ test("missing sections emit only the unconditional flags", () => {
     YtdCmd.buildYtdlpCommand(URL, {}),
     "yt-dlp --newline " +
       "-f 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo*+bestaudio/best' " +
-      "-P '' --output '' 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'"
+      "-P '' --output '' -N '4' 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'"
   );
 });
 

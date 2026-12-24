@@ -4,6 +4,21 @@ All notable changes to YouTube Downloader (YTD) are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Parallel fragment downloads (`-N`, `fragments` option, default 4)** —
+  downloads now pass `-N <n>` to yt-dlp so video fragments are fetched in
+  parallel. The new top-level `fragments` option (integer 1–16, default 4;
+  `1` disables parallelism and emits no `-N` flag) is available in the web UI
+  **Settings → Parallel fragments** field and as **Parallel fragments** on the
+  extension's options page; the web UI Add tab and the extension popup send
+  the current default with each new job, so it applies without a restart.
+  `PUT /api/settings` validates it like `concurrency` (400 on bad values), and
+  the extension's copied yt-dlp command mirrors the helper's argv (shared
+  golden fixture). The `yt-dlp -J` probe is unchanged.
+
 ## [0.1.0] - 2026-12-24
 
 First release. A local YouTube download manager for Linux: a localhost helper

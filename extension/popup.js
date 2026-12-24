@@ -22,6 +22,7 @@
     quality: "best",
     codec: "compatible",
     container: "mp4",
+    fragments: 4,
     subtitles: {
       langs: [],
       auto: false,
@@ -38,6 +39,17 @@
     },
     postprocess: { embed_thumbnail: true, add_metadata: true }
   };
+
+  // Parallel fragments (yt-dlp -N): integer 1..16, default 4; 1 disables
+  // parallelism. Anything invalid in storage falls back to 4.
+  function validFragments(value) {
+    return typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= 1 &&
+      value <= 16
+      ? value
+      : DEFAULT_OPTIONS.fragments;
+  }
 
   var PANEL_IDS = [
     "helper-down",
@@ -89,6 +101,7 @@
       quality: DEFAULT_OPTIONS.quality,
       codec: DEFAULT_OPTIONS.codec,
       container: DEFAULT_OPTIONS.container,
+      fragments: DEFAULT_OPTIONS.fragments,
       subtitles: mergeSection({}, DEFAULT_OPTIONS.subtitles),
       playlist: mergeSection({}, DEFAULT_OPTIONS.playlist),
       cookies: mergeSection({}, DEFAULT_OPTIONS.cookies),
@@ -104,6 +117,9 @@
       }
       if (typeof stored.container === "string") {
         merged.container = stored.container;
+      }
+      if (stored.fragments !== undefined) {
+        merged.fragments = validFragments(stored.fragments);
       }
       mergeSection(merged.subtitles, stored.subtitles);
       mergeSection(merged.playlist, stored.playlist);
@@ -616,6 +632,11 @@
       quality: $("quality").value,
       codec: $("codec").value,
       container: $("container").value,
+      fragments: validFragments(
+        defaults && defaults.fragments !== undefined
+          ? defaults.fragments
+          : DEFAULT_OPTIONS.fragments
+      ),
       subtitles: {
         langs: langs,
         auto: auto,

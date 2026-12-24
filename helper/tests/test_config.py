@@ -49,7 +49,27 @@ class ConfigTest(unittest.TestCase):
         self.assertTrue(self.path.is_file())
         on_disk = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(on_disk["port"], 8756)
+        self.assertEqual(on_disk["fragments"], 4)
         self.assertTrue(TOKEN_RE.match(on_disk["token"]))
+
+    def test_defaults_exact_shape(self):
+        # DEFAULTS is the pinned option/config contract: fragments sits
+        # top-level next to concurrency, defaulting to 4.
+        self.assertEqual(config.DEFAULTS, {
+            "port": 8756,
+            "concurrency": 2,
+            "fragments": 4,
+            "output": {"dir": "~/Downloads", "subfolder": "none",
+                       "template": "%(title)s [%(id)s].%(ext)s",
+                       "restrict_filenames": False},
+            "quality": "best", "codec": "compatible", "container": "mp4",
+            "subtitles": {"langs": [], "auto": False, "mode": "none",
+                          "sidecar_format": "srt"},
+            "playlist": {"mode": "all", "range": ""},
+            "cookies": {"browser": "none"},
+            "postprocess": {"embed_thumbnail": True,
+                            "add_metadata": True},
+        })
 
     def test_deep_merge(self):
         partial = {"port": 1234, "output": {"dir": "/data"}}

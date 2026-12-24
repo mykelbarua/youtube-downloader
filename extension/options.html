@@ -191,6 +191,18 @@
             </select>
           </div>
 
+          <div class="field">
+            <label for="fragments">Parallel fragments</label>
+            <select id="fragments">
+              <option value="1">1 (no parallelism)</option>
+              <option value="2">2</option>
+              <option value="4">4 (default)</option>
+              <option value="8">8</option>
+              <option value="16">16</option>
+            </select>
+            <p class="hint">yt-dlp -N: download fragments in parallel. 1 disables parallelism.</p>
+          </div>
+
           <fieldset class="field subtitles">
             <legend>Subtitles</legend>
             <div class="row">

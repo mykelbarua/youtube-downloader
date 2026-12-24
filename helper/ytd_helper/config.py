@@ -23,6 +23,7 @@ __all__ = [
 DEFAULTS = {
     "port": 8756,
     "concurrency": 2,
+    "fragments": 4,
     "output": {"dir": "~/Downloads", "subfolder": "none",
                "template": "%(title)s [%(id)s].%(ext)s", "restrict_filenames": False},
     "quality": "best", "codec": "compatible", "container": "mp4",

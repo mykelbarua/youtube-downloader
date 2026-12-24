@@ -154,6 +154,10 @@
         <label class="field">Concurrency
           <input id="set-concurrency" type="number" min="1" max="32">
         </label>
+        <label class="field">Parallel fragments
+          <input id="set-fragments" type="number" min="1" max="16">
+          <span class="hint">yt-dlp -N; 1 disables parallel fragments. Applies to new jobs.</span>
+        </label>
         <label class="field">Default quality
           <select id="set-quality">
             <option value="best">Best</option>

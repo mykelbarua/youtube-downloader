@@ -169,9 +169,10 @@ def _validate_settings(cfg: dict, body) -> dict:
     top-level keys (so the token is not writable). Nested dicts are
     deep-merged over *cfg*; output.dir is expanduser'd and created on
     disk with os.makedirs(exist_ok=True). Scalars are type/range
-    checked (port 1..65535, concurrency 1..16, booleans, enum values,
-    list-of-str subtitle langs, safe output templates) so a bad value
-    can never be persisted and crash the next start. Raises
+    checked (port 1..65535, concurrency 1..16, fragments 1..16,
+    booleans, enum values, list-of-str subtitle langs, safe output
+    templates) so a bad value can never be persisted and crash the next
+    start. Raises
     _ApiError(400, "bad_request", ...) on anything invalid; *cfg* is
     left untouched.
     """
@@ -189,6 +190,7 @@ def _validate_settings(cfg: dict, body) -> dict:
 
     _require_int_in_range(body, "port", 1, 65535)
     _require_int_in_range(body, "concurrency", 1, 16)
+    _require_int_in_range(body, "fragments", 1, 16)
     if "quality" in body:
         _require_enum(body["quality"], "quality", QUALITIES)
     if "codec" in body:

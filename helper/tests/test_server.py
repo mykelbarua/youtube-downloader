@@ -639,6 +639,14 @@ class ServerTest(unittest.TestCase):
             {"concurrency": 0},
             {"concurrency": 17},
             {"concurrency": False},
+            {"fragments": "x"},
+            {"fragments": "4"},
+            {"fragments": 0},
+            {"fragments": 17},
+            {"fragments": -1},
+            {"fragments": True},
+            {"fragments": 4.5},
+            {"fragments": None},
             {"quality": 123},
             {"quality": "4k"},
             {"codec": "vp9"},
@@ -677,6 +685,9 @@ class ServerTest(unittest.TestCase):
             {"port": 65535},
             {"concurrency": 1},
             {"concurrency": 16},
+            {"fragments": 1},
+            {"fragments": 4},
+            {"fragments": 16},
             {"quality": "720", "codec": "best", "container": "mkv"},
             {"subtitles": {"langs": ["en", "bn"], "auto": True,
                            "mode": "sidecar", "sidecar_format": "vtt"}},
@@ -695,6 +706,25 @@ class ServerTest(unittest.TestCase):
                         "PUT", "/api/settings", body=body, token=self.token)
                     self.assertEqual(status, 200, payload)
                     self.assertEqual(payload, {"ok": True})
+        finally:
+            restore = {key: value for key, value in before.items()
+                       if key != "token"}
+            self.json_call("PUT", "/api/settings", body=restore,
+                           token=self.token)
+
+    def test_settings_fragments_roundtrip(self):
+        _, _, before = self.json_call("GET", "/api/settings",
+                                      token=self.token)
+        try:
+            for value in (1, 8, 16):
+                with self.subTest(fragments=value):
+                    status, _, payload = self.json_call(
+                        "PUT", "/api/settings",
+                        body={"fragments": value}, token=self.token)
+                    self.assertEqual(status, 200, payload)
+                    _, _, settings = self.json_call(
+                        "GET", "/api/settings", token=self.token)
+                    self.assertEqual(settings["fragments"], value)
         finally:
             restore = {key: value for key, value in before.items()
                        if key != "token"}

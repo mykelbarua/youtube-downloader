@@ -19,6 +19,7 @@
     quality: "best",
     codec: "compatible",
     container: "mp4",
+    fragments: 4,
     subtitles: {
       langs: [],
       auto: false,
@@ -78,6 +79,13 @@
         typeof source.container === "string"
           ? source.container
           : DEFAULT_OPTIONS.container,
+      fragments:
+        typeof source.fragments === "number" &&
+        Number.isInteger(source.fragments) &&
+        source.fragments >= 1 &&
+        source.fragments <= 16
+          ? source.fragments
+          : DEFAULT_OPTIONS.fragments,
       subtitles: sectionWithDefaults(source.subtitles, DEFAULT_OPTIONS.subtitles),
       playlist: sectionWithDefaults(source.playlist, DEFAULT_OPTIONS.playlist),
       cookies: sectionWithDefaults(source.cookies, DEFAULT_OPTIONS.cookies),
@@ -111,6 +119,7 @@
     setSelectValue($("quality"), defaults.quality, "best");
     setSelectValue($("codec"), defaults.codec, "compatible");
     setSelectValue($("container"), defaults.container, "mp4");
+    setSelectValue($("fragments"), String(defaults.fragments), "4");
     setSelectValue($("sub-mode"), defaults.subtitles.mode, "none");
     $("sub-auto").checked = !!defaults.subtitles.auto;
     $("output-dir").value =
@@ -125,6 +134,11 @@
     defaults.quality = $("quality").value;
     defaults.codec = $("codec").value;
     defaults.container = $("container").value;
+    var fragments = Number.parseInt($("fragments").value, 10);
+    defaults.fragments =
+      Number.isInteger(fragments) && fragments >= 1 && fragments <= 16
+        ? fragments
+        : DEFAULT_OPTIONS.fragments;
     defaults.subtitles.mode = $("sub-mode").value;
     defaults.subtitles.auto = $("sub-auto").checked;
     defaults.output.dir = $("output-dir").value;
