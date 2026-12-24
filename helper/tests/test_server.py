@@ -34,6 +34,7 @@ SHORT_URL = "https://youtu.be/jNQXAC9IVRw"
 FAIL_PROBE_URL = "https://www.youtube.com/watch?v=FAILPROBE00"
 BAD_VALUE_URL = "https://www.youtube.com/watch?v=BADPROBE000"
 OEMBED_FAIL_URL = "https://www.youtube.com/watch?v=OEMBEDFAIL1"
+OEMBED_TTL_URL = "https://www.youtube.com/watch?v=OEMBEDTTL01"
 
 PROBE_FIELDS = {
     "title": "Me at the zoo",
@@ -282,6 +283,28 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.oembed.calls, [WATCH_URL])
 
+    def test_oembed_cache_expires_after_ttl(self):
+        query = urllib.parse.urlencode({"url": OEMBED_TTL_URL})
+        clock = {"now": 1000.0}
+        with mock.patch.object(server_module.time, "time",
+                               side_effect=lambda: clock["now"]):
+            status, _, payload = self.json_call(
+                "GET", "/api/oembed?" + query, token=self.token)
+            self.assertEqual(status, 200)
+            self.assertEqual(len(self.oembed.calls), 1)
+
+            clock["now"] += 599.0
+            status, _, payload = self.json_call(
+                "GET", "/api/oembed?" + query, token=self.token)
+            self.assertEqual(status, 200)
+            self.assertEqual(len(self.oembed.calls), 1)  # still cached
+
+            clock["now"] += 2.0  # 601 s after the first fetch: stale
+            status, _, payload = self.json_call(
+                "GET", "/api/oembed?" + query, token=self.token)
+            self.assertEqual(status, 200)
+            self.assertEqual(len(self.oembed.calls), 2)  # refetched
+
     def test_oembed_failed_422(self):
         self.oembed.fail = True
         query = urllib.parse.urlencode({"url": OEMBED_FAIL_URL})
@@ -423,6 +446,28 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(newest["id"], seed_ids[2])
         self.assertIn("file_paths", newest)
         self.assertIn("created_at", newest)
+
+    def test_history_default_limit_is_50(self):
+        baseline = len(self.store.list_jobs(limit=10000))
+        for index in range(55):
+            self.store.record_job({
+                "url": WATCH_URL, "status": "done",
+                "title": "bulk-%d" % index})
+        total = baseline + 55
+        self.assertGreater(total, 50)
+
+        # A bare GET /api/history applies the pinned defaults: limit=50,
+        # offset=0. With the store holding more than 50 rows, a limit
+        # default of 100 would return more than 50 and fail here.
+        status, headers, payload = self.json_call("GET", "/api/history",
+                                                  token=self.token)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(payload["jobs"]), 50)
+
+        # The remaining rows are really there; a larger limit returns them.
+        status, headers, payload = self.json_call(
+            "GET", "/api/history?limit=1000", token=self.token)
+        self.assertEqual(len(payload["jobs"]), total)
 
     def test_history_invalid_params_400(self):
         for query in ("limit=abc", "limit=", "offset=xyz", "limit=-1",

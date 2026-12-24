@@ -46,6 +46,9 @@ _OEMBED_URL = "https://www.youtube.com/oembed"
 _OEMBED_TIMEOUT = 10
 _OEMBED_TTL = 600.0
 
+# Default page size for a bare GET /api/history (offset defaults to 0).
+_HISTORY_DEFAULT_LIMIT = 50
+
 # (HTTP method, path pattern, Handler method name); first match wins.
 _ROUTES = (
     ("GET", re.compile(r"^/api/health$"), "_get_health"),
@@ -381,7 +384,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(200, {"cancelled": True})
 
     def _get_history(self, match, query) -> None:
-        limit = _int_query_param(query, "limit", 100)
+        limit = _int_query_param(query, "limit", _HISTORY_DEFAULT_LIMIT)
         offset = _int_query_param(query, "offset", 0)
         jobs = self.server.store.list_jobs(limit=limit, offset=offset)
         self._send_json(200, {"jobs": jobs})
