@@ -25,17 +25,62 @@ Version 0.1.1 · Linux · Firefox-validated (Chromium best-effort, untested).
 
 ---
 
-## Prerequisites
+## At a glance — engines, languages & requirements
 
-| Requirement | Notes |
+| Requirement | Minimum / notes |
 |---|---|
-| Linux (any mainstream distro) | Windows/macOS are deferred. |
-| `python3` ≥ 3.9 | Standard library only — no pip packages needed. |
-| `ffmpeg` | **Optional but strongly recommended.** Needed to merge separate video+audio streams, convert/embed subtitles, embed thumbnails and add metadata. Without it, high-resolution downloads that need merging and subtitle embedding/metadata post-processing will not work. |
-| `yt-dlp` | Resolved by `install.sh`: an existing `yt-dlp` on `PATH` is used, otherwise the installer downloads the standalone binary into the helper's data directory. |
-| `bash` + `curl` (or `wget`) | Used by `install.sh` only. |
-| Firefox 109+ | For the extension (validated target for v1). |
-| Node.js | Only for running the extension tests during development. |
+| **OS** | Linux (any mainstream distro: Fedora, Debian/Ubuntu, Arch, openSUSE…). Windows and macOS are not supported yet. |
+| **Python** | **3.9 or newer** (`python3`). The daemon and its tests use the **standard library only** — no pip packages, no virtualenv needed. |
+| **Node.js** | ≥ 20 (built-in `node:test`) — **only** for running the extension test suite during development; never needed at runtime. |
+| **Bash** | For `install.sh`, `uninstall.sh`, `tests/test-install.sh`. `curl` (or `wget`) is used by the installer to fetch binaries. |
+| **yt-dlp** | The download engine. Found on `PATH` or downloaded automatically by `install.sh` into the data dir. Keep it updated (`install.sh --update-ytdlp`) — YouTube changes break it regularly. |
+| **ffmpeg** | **Strongly recommended** (static build can be downloaded by `install.sh`). Needed to merge separate video+audio streams, convert/embed subtitles, embed thumbnails and add metadata. Without it, high-resolution merged downloads and subtitle/metadata post-processing fail. |
+| **Browser** | **Firefox 109+** for the extension (validated for v1). Chromium-family is best-effort and untested. The web UI needs any modern browser and does **not** require the extension. |
+| **systemd (optional)** | A user-level unit (`systemctl --user`) keeps the helper running in the background — created only if you accept it in `install.sh`. |
+
+What the codebase is written in: **Python 3** (helper daemon + web UI server, stdlib only),
+**vanilla JavaScript/HTML/CSS** (web UI and the MV3 extension — no build step, no npm
+dependencies), **Bash** (installer/uninstaller), plus **SQLite** (via Python’s `sqlite3`) for job history.
+
+---
+
+## Install from GitHub
+
+1. **Clone the repository**
+
+   ```bash
+   git clone https://github.com/<your-username>/youtube-downloader.git
+   cd youtube-downloader
+   ```
+
+2. **Run the installer** — no build step, no pip, no package manager; safe to re-run after `git pull`:
+
+   ```bash
+   bash install.sh
+   ```
+
+   It installs the helper to `~/.local/share/ytd-helper/app`, writes the `ytd-helper`
+   wrapper to `~/.local/bin`, resolves `yt-dlp`/`ffmpeg` (asks before downloading
+   them), records the install manifest, optionally enables a systemd user service,
+   and smoke-tests the result. The details of every step are in **Quick start**
+   below; the flags are in **Installer flags**.
+
+   Since the installer copies the helper out of the clone, the repository itself
+   is only needed for `install.sh`/`uninstall.sh`, the extension folder
+   (`extension/`), and development. The extension is loaded straight from the
+   clone (see **Usage — browser extension**).
+
+3. **Start the helper** (skip if the systemd user service was enabled — it is
+   already running):
+
+   ```bash
+   ytd-helper --open        # serves http://127.0.0.1:8756/ and opens the browser
+   ```
+
+4. **Pair the browser extension** (optional, Firefox 109+): load
+   `extension/manifest.json` via `about:debugging` (see **Usage — browser
+   extension**) and paste the API token from the web UI’s **Settings** tab into
+   the extension **Options** (see **Pairing the extension with the helper**).
 
 ---
 
@@ -110,6 +155,77 @@ bash uninstall.sh --yes      # also removes the data directory
 (installed app, history, managed binaries). Your **download folders are never
 touched**, and `~/.config/ytd-helper/config.json` (settings + auth token) is
 kept.
+
+---
+
+## Daily operations — health, logs, restart, common fixes
+
+### Health check
+
+```bash
+curl -s http://127.0.0.1:8756/api/health      # → {"ok": true, "version": "0.1.1"}
+ytd-helper --version                           # → ytd-helper 0.1.1
+systemctl --user is-active ytd-helper          # → active (when the systemd user service is used)
+```
+
+### Service status & logs (systemd user service)
+
+```bash
+systemctl --user status ytd-helper             # state, PID, memory, recent log lines
+journalctl --user -u ytd-helper -e             # full log (paged)
+journalctl --user -u ytd-helper -f             # follow the log live
+journalctl --user -u ytd-helper -b             # this boot only
+```
+
+Running the helper manually instead? `ytd-helper --foreground` in a terminal shows
+the same log output; stop it with `Ctrl+C`.
+
+### Start / stop / restart
+
+```bash
+systemctl --user start ytd-helper
+systemctl --user stop ytd-helper
+systemctl --user restart ytd-helper
+systemctl --user enable --now ytd-helper       # start now + at login
+```
+
+### After updating the code (`git pull`)
+
+```bash
+bash install.sh --yes && systemctl --user restart ytd-helper
+```
+
+(If you start it manually, just restart `ytd-helper`.) Then **hard-refresh** the web
+UI (`Ctrl+Shift+R`) and click **Reload** on the extension in `about:debugging` — the
+browser caches the old JS. The systemd service runs the *installed* copy in
+`~/.local/share/ytd-helper/app`, so a plain restart without re-running `install.sh`
+keeps serving the previous version.
+
+### Update the download engine (yt-dlp)
+
+```bash
+bash install.sh --update-ytdlp                 # refreshes <data-dir>/bin/yt-dlp only
+```
+
+YouTube changes break yt-dlp regularly — if downloads suddenly fail, this is the
+first thing to try.
+
+### Common errors & fixes
+
+| Symptom | Fix |
+|---|---|
+| `Port 8756 already in use — pass --port <other>` | Another helper is running: stop it (`systemctl --user stop ytd-helper`), or start with `ytd-helper --port 8757` and update the extension’s Helper URL + Settings port. |
+| `yt-dlp not found — … install.sh` | Run `bash install.sh` — it downloads the standalone yt-dlp binary when none is on `PATH`. |
+| `ffmpeg not found — merging and subtitle embedding will be unavailable` | Install `ffmpeg` with your distro’s package manager, or re-run `install.sh` and accept the static ffmpeg download. |
+| `Sign in to confirm you're not a bot` (YouTube) | YouTube’s bot check. Set **Settings → Cookie browser** to your logged-in browser (e.g. `firefox`), or update yt-dlp (`--update-ytdlp`). This also applies to probing — the web UI and popup send the cookie browser. |
+| `unable to download video data: HTTP Error 403` / partial failures mid-download | Update yt-dlp; retry; if it persists, try the Cookie browser setting. |
+| Extension says **helper not running** | Start it: `ytd-helper` (or `systemctl --user start ytd-helper`). The popup’s helper-down panel also offers a **Copy yt-dlp command** fallback. |
+| Extension says **Token rejected (401)** | Copy the token again from web UI **Settings → API token**, paste into the extension **Options**, **Test connection**, **Save**. The token changes if `~/.config/ytd-helper/config.json` is deleted. |
+| Web UI shows stale page / old behaviour after updating | Hard-refresh (`Ctrl+Shift+R`); after a code update make sure you re-ran `install.sh` + restarted the service (see above). |
+| Helper won’t start / exits immediately | Run `ytd-helper --foreground` to see the error; check `journalctl --user -u ytd-helper -e`; the port may be taken (see first row). |
+| Changed port or concurrency in Settings, nothing happened | Both take effect after a helper **restart** (`systemctl --user restart ytd-helper`). Parallel fragments, quality, output dir etc. apply to new jobs immediately. |
+
+The long-form guide is [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
 
 ---
 
@@ -371,12 +487,39 @@ only (v1 scope).
 
 ---
 
-## Responsibility note
+## Disclaimer
 
-Download only content you are entitled to download: courses you are enrolled
-in, your own uploads, CC-licensed material, personal archiving. Downloading
-may violate YouTube's Terms of Service — that judgment is yours, per video.
-The tool adds no scraping or rate-limit evasion beyond yt-dlp's defaults.
+- **Unofficial — not affiliated with YouTube, Google, or any third party.**
+  This is an independent, open-source tool that drives the third-party `yt-dlp`
+  downloader; it is not endorsed by or connected to YouTube.
+- **Copyright & Terms of Service.** Downloading videos may violate YouTube’s
+  Terms of Service and/or copyright law where you live. **You** are
+  responsible for what you download: only download content you are entitled
+  to — courses you are enrolled in, your own uploads, CC-licensed material,
+  personal archiving. The tool adds no scraping or rate-limit evasion beyond
+  yt-dlp’s defaults.
+- **No DRM circumvention.** The tool only wraps yt-dlp; it does not bypass
+  paid access, memberships, or DRM. Age-restricted / members-only / private
+  videos require your own logged-in browser cookies (imported via yt-dlp’s
+  `--cookies-from-browser`).
+- **No warranty.** Provided “as is”, without warranty of any kind, express or
+  implied. The authors are not liable for any damages, data loss, account
+  restrictions, or other consequences of using this software.
+- **Use at your own risk.** Rate limiting, bot checks, throttling, or account
+  restrictions are possible — especially with heavy or automated use, or from
+  shared/datacenter IP addresses. Keep `concurrency` / `fragments` moderate.
+- **Third-party software.** `yt-dlp` and `ffmpeg` are separate projects with
+  their own licenses; `install.sh` only fetches them from their official
+  release channels. Your use of YouTube is governed by YouTube’s own terms.
+- **Privacy.** No telemetry, no cloud service, no accounts: everything runs on
+  `127.0.0.1`. Your settings and API token live in
+  `~/.config/ytd-helper/config.json`, job history in
+  `~/.local/share/ytd-helper/history.sqlite`, and downloads in the folder you
+  configure (`~/Downloads/Video` by default). The only outbound traffic is to
+  YouTube (via yt-dlp) and, if you approve it during `install.sh`, the
+  yt-dlp/ffmpeg download hosts.
+- **No support guarantee.** This is a hobby project at v0.1.x — APIs and
+  features may change.
 
 ---
 
@@ -415,8 +558,7 @@ bash tests/test-install.sh
 The end-to-end evidence for this release is recorded in
 [`docs/e2e-report.md`](docs/e2e-report.md). Mykel's manual Firefox acceptance
 steps are in [`docs/acceptance-checklist.md`](docs/acceptance-checklist.md).
-No git remote is configured in this checkout; publishing the repository to a
-remote is future work.
+Publishing to GitHub: `git remote add origin <your-repo-url> && git push -u origin main`.
 
 ---
 
