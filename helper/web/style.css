@@ -90,6 +90,13 @@ main { max-width: 960px; margin: 0 auto; padding: 24px; }
   flex-wrap: wrap;
 }
 
+/* In a horizontal row the field's own bottom margin would push the action
+   button below the input (flex-end aligns margin edges), so the button
+   must not inherit .field's stacked-layout spacing. Drop the margin there
+   and let the form own the space below the row instead. */
+.row-form .field { margin-bottom: 0; }
+#add-form { margin-bottom: 12px; }
+
 .field {
   display: flex;
   flex-direction: column;
