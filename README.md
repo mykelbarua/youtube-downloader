@@ -49,7 +49,7 @@ dependencies), **Bash** (installer/uninstaller), plus **SQLite** (via Python’s
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/<your-username>/youtube-downloader.git
+   git clone https://github.com/mykelbarua/youtube-downloader.git
    cd youtube-downloader
    ```
 
@@ -558,7 +558,7 @@ bash tests/test-install.sh
 The end-to-end evidence for this release is recorded in
 [`docs/e2e-report.md`](docs/e2e-report.md). Mykel's manual Firefox acceptance
 steps are in [`docs/acceptance-checklist.md`](docs/acceptance-checklist.md).
-Publishing to GitHub: `git remote add origin <your-repo-url> && git push -u origin main`.
+Repository: <https://github.com/mykelbarua/youtube-downloader>.
 
 ---
 
