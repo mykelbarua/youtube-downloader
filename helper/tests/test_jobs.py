@@ -12,7 +12,9 @@ fake's control dir steer it: ``exit`` (exit code), ``err`` (stderr
 content on failure), ``sleep`` (pre-download delay), ``no-progress``,
 ``probe-fail``, ``postprocess`` (seconds to hold after a stdout
 ``[Merger]`` marker), ``flood`` (number of filler stdout lines to write
-before the result, to overflow the 64 KiB pipe buffer).
+before the result, to overflow the 64 KiB pipe buffer). The fake also
+records each invocation's argv, one arg per line, in the control dir:
+``probe-args`` for ``-J`` runs and ``download-args`` for downloads.
 
 JobRunner.start() must precede submit() in every test (the daemon boots
 the runner before serving submissions): start() first runs
@@ -85,6 +87,7 @@ RESULT={quote(str(self.result))}
 
 for arg in "$@"; do
   if [ "$arg" = "-J" ]; then
+    printf '%s\\n' "$@" > "$CTRL/probe-args"
     if [ -f "$CTRL/probe-fail" ]; then
       echo "ERROR: no formats" >&2
       exit 1
@@ -94,6 +97,7 @@ for arg in "$@"; do
   fi
 done
 
+printf '%s\\n' "$@" > "$CTRL/download-args"
 # Pid first, before any delay: cancel tests locate the process immediately.
 echo "$$" > "$CTRL/pid"
 if [ -f "$CTRL/sleep" ]; then
@@ -251,6 +255,33 @@ class JobRunnerTest(unittest.TestCase):
                         "job never entered postprocessing from stdout marker")
         job = self._wait_terminal(job_id)
         self.assertEqual(job["status"], "done", msg=job)
+
+    def test_download_args_append_no_quiet_after_print(self):
+        # D1 residual: --print implies --quiet in yt-dlp, which suppresses
+        # the [download]/[Merger]/... lines the runner parses; --no-quiet
+        # must follow the --print pair to re-enable them. The -J probe
+        # (pure JSON) must stay untouched.
+        self.runner.start()
+        job_id = self.runner.submit(URL, valid_options(self.root))
+        job = self._wait_terminal(job_id)
+        self.assertEqual(job["status"], "done", msg=job)
+        args_file = self.fake.ctrl / "download-args"
+        self.assertTrue(args_file.exists(),
+                        "fake never recorded the download argv")
+        args = args_file.read_text(encoding="utf-8").splitlines()
+        self.assertIn("--print", args, msg=args)
+        print_idx = args.index("--print")
+        self.assertEqual(args[print_idx + 1], "after_move:filepath",
+                         msg=args)
+        self.assertIn("--no-quiet", args, msg=args)
+        self.assertGreater(args.index("--no-quiet"), print_idx + 1,
+                           f"--no-quiet must come after --print: {args}")
+        probe_file = self.fake.ctrl / "probe-args"
+        self.assertTrue(probe_file.exists(),
+                        "fake never recorded the probe argv")
+        probe_args = probe_file.read_text(encoding="utf-8").splitlines()
+        self.assertIn("-J", probe_args)
+        self.assertNotIn("--no-quiet", probe_args)
 
     def test_large_stdout_does_not_deadlock(self):
         # D2 regression: >64 KiB on stdout must be drained concurrently

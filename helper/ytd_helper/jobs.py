@@ -245,9 +245,12 @@ class JobRunner:
         except ProbingError as exc:
             self._fail(job_id, str(exc))
             return
+        # --print implies --quiet in yt-dlp, which suppresses the
+        # [download]/[Merger]/... lines the runner parses; --no-quiet
+        # after it re-enables them. (The -J probe stays untouched.)
         args = build_command(
             job["url"], job["options"], self.ytdlp, self.ffmpeg
-        ) + ["--print", "after_move:filepath"]
+        ) + ["--print", "after_move:filepath", "--no-quiet"]
         with self._lock:
             # Cancel runs under this same lock, so the claim, the status
             # flip and the spawn are atomic with respect to cancel(): a
