@@ -365,12 +365,19 @@
 
   // -- probe ---------------------------------------------------------------
 
+  function probeCookiesBrowser() {
+    var defaults = state.defaults || {};
+    var cookies = defaults.cookies || {};
+    var browser = typeof cookies.browser === "string" ? cookies.browser : "";
+    return browser === "none" ? "" : browser;
+  }
+
   function probeUrl(url, source) {
     state.lastProbeUrl = url;
     state.lastProbeSource = source || "watch";
     showPanel("");
     setStatus("Probing " + url + "…");
-    state.api.probe(url).then(function (result) {
+    state.api.probe(url, probeCookiesBrowser()).then(function (result) {
       if (!result.ok) {
         handleProbeFailure(result);
         return;

@@ -139,8 +139,12 @@
       return request("GET", "/api/settings");
     }
 
-    function probe(url) {
-      return request("GET", "/api/probe?url=" + encodeParam(url));
+    function probe(url, cookies) {
+      var query = "/api/probe?url=" + encodeParam(url);
+      if (typeof cookies === "string" && cookies !== "" && cookies !== "none") {
+        query += "&cookies=" + encodeParam(cookies);
+      }
+      return request("GET", query);
     }
 
     function oembed(url) {

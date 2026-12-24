@@ -221,6 +221,18 @@ class WebUiServerTest(unittest.TestCase):
                 '"GET"', '"POST"', '"PUT"'):
             self.assertIn(snippet, js)
 
+    def test_app_js_probe_passes_cookies_browser(self):
+        js = self.asset("app.js")
+        # Probe URL is built only after ensureSettings() settles, and adds
+        # the cookies browser unless the setting is absent or "none".
+        settings_at = js.index("const cfg = await ensureSettings();")
+        path_at = js.index('let probePath = "/api/probe?url="')
+        self.assertLess(settings_at, path_at)
+        self.assertIn('probePath += "&cookies=" + encodeURIComponent(browser);',
+                      js)
+        self.assertIn('browser !== "none"', js)
+        self.assertLess(path_at, js.index('"&cookies="'))
+
     def test_app_js_hash_routing_uses_fragment_url(self):
         js = self.asset("app.js")
         self.assertIn("location.hash", js)

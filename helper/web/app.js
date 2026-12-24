@@ -223,13 +223,19 @@
     setResult("add-result", "", "");
     setResult("probe-result", "Probing…", "muted");
 
-    const results = await Promise.all([
-      ensureSettings(),
-      api("GET", "/api/probe?url=" + encodeURIComponent(url)),
-    ]);
+    // Probe with the saved cookies browser so cookie-gated videos resolve
+    // through the same session the download will use; ensureSettings()
+    // must settle before the probe URL is built.
+    const cfg = await ensureSettings();
     if (seq !== state.probeSeq) return;  // superseded (URL changed mid-flight)
-    const cfg = results[0];
-    const res = results[1];
+    let probePath = "/api/probe?url=" + encodeURIComponent(url);
+    const browser = cfg && cfg.cookies && typeof cfg.cookies.browser === "string"
+      ? cfg.cookies.browser : "";
+    if (browser && browser !== "none") {
+      probePath += "&cookies=" + encodeURIComponent(browser);
+    }
+    const res = await api("GET", probePath);
+    if (seq !== state.probeSeq) return;  // superseded (URL changed mid-flight)
     $("probe-btn").disabled = false;
 
     if (!res.ok) {
