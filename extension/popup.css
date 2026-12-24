@@ -1,0 +1,285 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f5f5f7;
+  --panel: #ffffff;
+  --text: #1c1c20;
+  --muted: #5f6068;
+  --border: #d4d5db;
+  --accent: #c4302b;
+  --accent-text: #ffffff;
+  --error-bg: #fdecea;
+  --error-border: #e2a39e;
+  --error-text: #8b1a13;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #18181c;
+    --panel: #222228;
+    --text: #f2f2f5;
+    --muted: #b3b4bd;
+    --border: #3a3b44;
+    --accent: #d94842;
+    --accent-text: #ffffff;
+    --error-bg: #3a1d1b;
+    --error-border: #8b3a34;
+    --error-text: #ffc9c4;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 370px;
+  min-height: 110px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.popup {
+  padding: 12px 14px 14px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0.02em;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.status {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.panel h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.panel p {
+  margin: 0 0 8px;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.snippet {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.command-text {
+  user-select: all;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+button {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.embeds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.embed-button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.video-meta {
+  margin-bottom: 8px;
+}
+
+.video-meta h2 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.video-meta p {
+  margin: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: none;
+}
+
+.field > label,
+.field > legend,
+.field .row > label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.field > legend {
+  padding: 0;
+  margin-bottom: 3px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.row > label {
+  flex: 0 0 auto;
+}
+
+.row > select,
+.row > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+select,
+input[type="text"] {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  padding: 4px 6px;
+}
+
+.subtitles {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+.sub-block {
+  margin-top: 6px;
+}
+
+.sub-block .label {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+.lang-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  max-height: 96px;
+  overflow-y: auto;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.advanced {
+  margin: 0 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+.advanced summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.advanced[open] summary {
+  margin-bottom: 6px;
+}
+
+.error-box {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--error-border);
+  border-radius: 4px;
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.error-box ul {
+  margin: 0;
+  padding-left: 16px;
+}
