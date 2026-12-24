@@ -49,13 +49,20 @@ bash install.sh
 
 1. Checks `python3` ≥ 3.9 (prints distro-specific hints if too old).
 2. Copies the helper into `<data-dir>/app` (default
-   `~/.local/share/ytd-helper/app`).
+   `~/.local/share/ytd-helper/app`). An existing `app/` is only replaced when
+   it looks like a previous ytd-helper install (`ytd_helper/__init__.py`
+   present), and the data dir must not be `/`, your home directory or an
+   ancestor of it (canonicalized before checking) — the same kind of guard
+   `uninstall.sh` uses.
 3. Resolves `yt-dlp`: uses `yt-dlp` on `PATH` if present; otherwise asks and
-   downloads the standalone binary into `<data-dir>/bin/yt-dlp`.
+   downloads the standalone binary (the project's current latest-release
+   asset, not a version-pinned URL) into `<data-dir>/bin/yt-dlp`.
 4. Resolves `ffmpeg`: uses `ffmpeg` on `PATH` if present; otherwise asks and
-   downloads a pinned static `ffmpeg` + `ffprobe` build (`amd64`/`arm64`)
-   into `<data-dir>/bin/`. Declining is allowed — merging and subtitle
-   embedding will then be unavailable.
+   downloads a static `ffmpeg` + `ffprobe` build for your architecture
+   (`amd64`/`arm64`) into `<data-dir>/bin/`. This fetches the vendor's
+   current-release alias, not a version-pinned build, so re-running the
+   installer picks up whatever they publish as latest. Declining is allowed —
+   merging and subtitle embedding will then be unavailable.
 5. Writes the wrapper `<bin-dir>/ytd-helper` (default `~/.local/bin/ytd-helper`).
 6. Records an install manifest at `~/.config/ytd-helper/install.conf`
    (data/bin dirs, used by `uninstall.sh`).
@@ -129,6 +136,9 @@ once the server is up). The helper binds `127.0.0.1` only.
   manual and auto-generated subtitle language checkboxes, and **Advanced**
   (container, codec, playlist mode/range, cookies from browser, output
   directory, subfolder, embed thumbnail, add metadata) → **Add to queue**.
+  Probing runs `yt-dlp -J` (no stream download) with the saved **Settings →
+  Cookie browser** selection; results are cached in memory for about 10
+  minutes per URL and cookie browser (shared with the job runner).
 - **Queue** — jobs that are queued, probing, downloading or post-processing,
   with their status and a **Cancel** button (cancels a queued job or kills the
   running yt-dlp process group).
@@ -136,11 +146,11 @@ once the server is up). The helper binds `127.0.0.1` only.
   title, status and size. Finished jobs can be opened with your default
   application (only paths recorded in the history DB are opened).
 - **Settings** — port (takes effect after a helper restart), concurrency
-  (default 2 parallel downloads; the rest queue), default quality/codec/
-  container, cookie browser, output directory/subfolder/filename template/
-  restrict-filenames, subtitle defaults, playlist defaults, post-processing
-  defaults, and the **API token** (display + **Copy**) used to pair the
-  extension.
+  (default 2 parallel downloads; the rest queue; also takes effect after a
+  helper restart), default quality/codec/container, cookie browser, output
+  directory/subfolder/filename template/restrict-filenames, subtitle defaults,
+  playlist defaults, post-processing defaults, and the **API token** (display
+  + **Copy**) used to pair the extension.
 
 ### Quality select
 
@@ -203,9 +213,10 @@ machine has no Chromium browser, and v1 is validated on Firefox only.
 ### What it does
 
 - **Popup on a YouTube watch or Shorts page** — probes the video through the
-  helper (title, available quality ladder, subtitle languages), shows the
-  options form pre-filled from your saved defaults → **Download** queues the
-  job → **Open queue** opens the web UI.
+  helper (title, available quality ladder, subtitle languages) using the
+  extension's stored default cookie browser when one is set, shows the options
+  form pre-filled from your saved defaults → **Download** queues the job →
+  **Open queue** opens the web UI.
 - **Popup on any other page** — lists the YouTube videos embedded on the page
   (title via YouTube oEmbed); pick one → same options form.
 - **Toolbar badge** — number of YouTube embeds detected on the current tab.
@@ -215,8 +226,9 @@ machine has no Chromium browser, and v1 is validated on Firefox only.
   the extension Options with a "helper was not running" banner instead.
 - **Helper stopped** — the popup shows start instructions (`helper/ytd-helper`)
   and a **Copy yt-dlp command** button that builds the equivalent terminal
-  command for the selected options (on a YouTube video page), so you can still
-  download without the helper.
+  command from your saved default options (on a YouTube video page; the
+  helper-down panel has no options form), so you can still download without
+  the helper.
 - **Token rejected (401)** — shows "Token rejected — open options and re-paste
   it".
 - **Options page** — Helper URL + Token + **Test connection**; default
@@ -251,9 +263,9 @@ queueing. Defaults come from `config.py` / the Settings tab.
 
 | Field | Values | Default | Meaning |
 |---|---|---|---|
-| `url` | YouTube watch / `youtu.be` / Shorts / embed / playlist URL | — (required per job) | Video or playlist to download. Canonicalized by the helper; non-YouTube hosts are rejected. |
+| `url` | YouTube watch / `youtu.be` / Shorts / embed / playlist URL | — (required per job) | Video or playlist to download. Canonicalized by the helper; accepted hosts are `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtube-nocookie.com`, `www.youtube-nocookie.com` and `youtu.be`; other hosts are rejected. |
 | `quality` | `best`, `2160`, `1440`, `1080`, `720`, `480`, `360`, `audio` | `best` | Target maximum height (`bestvideo[height<=N]…`), `best` for the best available, or `audio` for audio-only (`bestaudio/best`). |
-| `codec` | `compatible`, `best` | `compatible` | `compatible` prefers MP4 video + M4A audio (H.264/AAC where the video offers them); `best` ignores container preference for the highest quality. |
+| `codec` | `compatible`, `best` | `compatible` | `compatible` prefers MP4 video + M4A audio; the selector restricts containers, not codecs — the MP4 video may be H.264, AV1 or VP9 (commonly H.264; audio is AAC in M4A). `best` ignores container preference for the highest quality. |
 | `container` | `mp4`, `mkv`, `webm`, `same` | `mp4` | Merged output container (`--merge-output-format`); `same` leaves yt-dlp's default. Embedding subtitles into `webm` is rejected. |
 | `subtitles.langs` | list of language codes from the probe, e.g. `["en","bn"]` | `[]` | Subtitle languages to fetch. Required (or `subtitles.auto`) when mode is not `none`. |
 | `subtitles.auto` | boolean | `false` | Also download auto-generated captions (`--write-auto-subs`). |
@@ -261,10 +273,10 @@ queueing. Defaults come from `config.py` / the Settings tab.
 | `subtitles.sidecar_format` | `srt`, `vtt`, `ass` | `srt` | Conversion format for sidecar subtitles (`--convert-subs`). |
 | `playlist.mode` | `all`, `range`, `none` | `all` | For playlist URLs: download every entry, a range (`--playlist-items`), or `--no-playlist` (this video only). |
 | `playlist.range` | `3-10` or `5` | `""` | Entry range, used when `playlist.mode` is `range`. |
-| `cookies.browser` | `none`, `firefox`, `chrome`, `chromium`, `edge`, `brave`, `opera`, `vivaldi`, `safari` | `none` | Pass `--cookies-from-browser <name>` from your logged-in browser profile (age-restricted / members-only videos, or private videos you own). |
-| `output.dir` | path string (supports `~`) | `~/Downloads` | Destination directory. Saving it in Settings creates it if missing. |
-| `output.subfolder` | `none`, `channel`, `playlist` | `none` | Prefixes the filename template with `%(channel)s/` or `%(playlist_title)s/`. |
-| `output.template` | yt-dlp output template | `%(title)s [%(id)s].%(ext)s` | Output filename template. |
+| `cookies.browser` | `none`, `firefox`, `chrome`, `chromium`, `edge`, `brave`, `opera`, `vivaldi`, `safari` | `none` | Pass `--cookies-from-browser <name>` from your logged-in browser profile (age-restricted / members-only videos, or private videos you own) to both the job's probe and its download. The web UI Add tab probes with the saved Settings cookie browser; the popup probe uses its stored default cookie browser (when one is set). |
+| `output.dir` | path string (supports `~`) | `~/Downloads` | Destination directory and the allowed output root. Saving it in Settings creates it if missing. Not limited to your home directory (mounts/external drives are fine), but output must stay inside it: an absolute or `..`-containing `output.template`, or a template path that resolves outside it (including via a symlink), is rejected. |
+| `output.subfolder` | `none`, `channel`, `playlist` | `none` | One of the three values (validated). `channel`/`playlist` prefix the filename template with `%(channel)s/` or `%(playlist_title)s/`. |
+| `output.template` | yt-dlp output template | `%(title)s [%(id)s].%(ext)s` | Output filename template. Must be relative and must not contain `..` path segments; validated before queueing and again when building the yt-dlp command. |
 | `output.restrict_filenames` | boolean | `false` | Restrict filenames to ASCII (`--restrict-filenames`). |
 | `postprocess.embed_thumbnail` | boolean | `true` | Embed the video thumbnail (`--embed-thumbnail`). |
 | `postprocess.add_metadata` | boolean | `true` | Add metadata to the file (`--add-metadata`). |
@@ -274,8 +286,8 @@ Helper-level settings (Settings tab / `config.json`), not per-job options:
 | Setting | Default | Meaning |
 |---|---|---|
 | `port` | `8756` | Port the web UI/API listens on (127.0.0.1 only). Changing it takes effect after a helper restart; update the extension's Helper URL too. |
-| `concurrency` | `2` | Number of parallel download workers (the UI accepts 1–32); extra jobs wait in the queue. |
-| `token` | random 32-hex, generated on first run | API auth token. Read-only via the API (`PUT /api/settings` rejects unknown keys) and shown in Settings for pairing. |
+| `concurrency` | `2` | Number of parallel download workers (1–16; the helper rejects other values with `400`); extra jobs wait in the queue. Changing it takes effect after a helper restart. |
+| `token` | random 32-hex, generated on first run | API auth token. Read-only via the API (`PUT /api/settings` rejects unknown keys) and shown in Settings for pairing. All other settings are type/range/enum-checked by `PUT /api/settings`; invalid values are rejected with `400` and not persisted. |
 
 ---
 
@@ -294,15 +306,26 @@ Helper-level settings (Settings tab / `config.json`), not per-job options:
 | Audio only | `quality: audio` option |
 
 Notes: private videos can only work with the owner's own browser cookies.
-Live/premiere downloads depend entirely on yt-dlp and are experimental in v1.
-The extension's embed scanner detects `<iframe>` embeds only (v1 scope).
+Cookie settings cover probing too: the web UI Add tab probes with the saved
+Settings cookie browser, the extension popup probe uses its stored default
+cookie browser (when one is set), a queued job probes with the job's own
+`cookies.browser`, and the probe API accepts
+`GET /api/probe?url=…&cookies=<browser>` (invalid values → `400`). Probe results
+are cached in memory for about 10 minutes per URL and effective cookie
+browser. Live/premiere downloads depend entirely on yt-dlp and are
+experimental in v1. The extension's embed scanner detects `<iframe>` embeds
+only (v1 scope).
 
 ---
 
 ## Security notes
 
 - **Localhost only.** The helper binds `127.0.0.1` and never listens on the
-  LAN or another interface.
+  LAN or another interface. Every request must also carry a loopback `Host`
+  header (`127.0.0.1`, `localhost` or `[::1]`, optionally with `:port`);
+  anything else is refused with `403 {"error":{"code":"bad_host",…}}`, which
+  blocks DNS-rebinding pages from reading the token injected into the web
+  UI.
 - **Token.** A random 32-hex token is generated per install and stored in
   `~/.config/ytd-helper/config.json` (mode `0600`). Every `/api/*` route
   except `/api/health` requires the `X-YTD-Token` header; missing or wrong
@@ -316,7 +339,19 @@ The extension's embed scanner detects `<iframe>` embeds only (v1 scope).
 - **No shell.** yt-dlp is invoked with an argument list, never through a
   shell.
 - **Reveal is restricted.** `POST /api/reveal` only opens file paths recorded
-  in the helper's history database.
+  in the helper's history database, via `xdg-open` with a 10-second timeout;
+  a missing, failed or non-zero `xdg-open` returns `500 reveal_failed` instead
+  of a false success.
+- **Output root guard.** Downloads are confined to the configured output
+  directory: `output.template` must be relative with no `..` segments, and
+  `build_command` resolves it against the realpath'd output dir and rejects
+  paths that escape it (including through a pre-existing symlinked
+  subdirectory). `output.subfolder` is limited to `none`/`channel`/
+  `playlist`.
+- **Settings validation.** `PUT /api/settings` type-, range- and enum-checks
+  its payload (`port` 1–65535, `concurrency` 1–16, booleans, enum values,
+  subtitle language lists, safe templates) and rejects bad bodies with `400`
+  without persisting them.
 - **No telemetry.** The only outbound requests are to YouTube (via yt-dlp)
   and — only if you confirm during `install.sh` — the static ffmpeg and yt-dlp
   downloads. Request bodies are capped at 1 MiB.
@@ -346,22 +381,24 @@ helper/ytd-helper --config /tmp/c.json --data-dir /tmp/d   # isolated state
 helper/ytd-helper --version            # ytd-helper 0.1.0
 ```
 
-Tests (run from the repo root):
+Tests (run from the repo root; the Python suite runs in a subshell so the
+following lines stay in the repo root):
 
 ```bash
-cd helper && python3 -m unittest discover -s tests -v
+(cd helper && python3 -m unittest discover -s tests -v)
 node --test extension/tests/*.test.js
 bash tests/test-install.sh
 ```
 
-- `helper/tests` — 150 `unittest` tests covering config, binary resolution,
+- `helper/tests` — 177 `unittest` tests covering config, binary resolution,
   option validation, yt-dlp command building, store, probe, job runner, HTTP
   server, CLI and web UI surface.
-- `extension/tests` — 32 Node tests for the URL helpers and the yt-dlp command
-  builder, sharing golden cases with Python in
-  `tests/fixtures/option-cases.json`.
-- `tests/test-install.sh` — offline installer/uninstaller test (52 checks; fake
-  `yt-dlp`/`systemctl`, no network).
+- `extension/tests` — 43 Node tests for the URL helpers, the yt-dlp command
+  builder, popup subtitle-mode coercion and probe cookie forwarding, sharing
+  golden cases with Python in `tests/fixtures/option-cases.json`.
+- `tests/test-install.sh` — offline installer/uninstaller test (63 checks; fake
+  `yt-dlp`/`systemctl`, no network, including installer/uninstaller safety
+  guards).
 
 The end-to-end evidence for this release is recorded in
 [`docs/e2e-report.md`](docs/e2e-report.md). Mykel's manual Firefox acceptance
@@ -384,9 +421,9 @@ youtube-downloader/
 │   │   ├── config.py          # DEFAULTS, config.json load/save (0600), token
 │   │   ├── ytdlp.py           # resolution, validate_options, format_selector, build_command, normalize_url
 │   │   ├── store.py           # sqlite job store
-│   │   ├── probe.py           # yt-dlp -J probe, extract_fields, TTL cache
+│   │   ├── probe.py           # yt-dlp -J probe (cookie-aware), extract_fields, TTL cache
 │   │   ├── jobs.py            # JobRunner: queue, subprocess, progress, cancel, orphan recovery
-│   │   └── server.py          # ThreadingHTTPServer, auth, routes, static files + token injection
+│   │   └── server.py          # ThreadingHTTPServer, Host+token auth, routes, static files + token injection
 │   ├── web/
 │   │   ├── index.html         # tabs Add/Queue/History/Settings; injects window.YTD_TOKEN
 │   │   ├── app.js             # API client, polling, forms
@@ -400,7 +437,7 @@ youtube-downloader/
 │   ├── popup.html / popup.js / popup.css
 │   ├── options.html / options.js
 │   ├── lib/                   # yt-urls.js, cmd.js, api.js (UMD globals)
-│   └── tests/                 # yt-urls.test.js, cmd.test.js
+│   └── tests/                 # yt-urls.test.js, cmd.test.js, popup-subtitles.test.js, probe-cookies.test.js
 ├── tests/
 │   ├── fixtures/              # option-cases.json, ytinfo-single.json, embed-page.html
 │   └── test-install.sh        # offline installer/uninstaller test

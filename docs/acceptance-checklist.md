@@ -128,8 +128,9 @@ UI with that URL prefilled, and the job queues after probing.
    / **Open options**.
 4. Click **Copy yt-dlp command**. Paste the clipboard into a terminal or text
    editor (e.g. `xclip -o -selection clipboard` or `wl-paste`) and confirm it
-   is a complete `yt-dlp …` command containing the options and the video URL.
-   Optionally run it in a terminal — it should download the video.
+   is a complete `yt-dlp …` command containing the options (built from your
+   saved default options) and the video URL. Optionally run it in a terminal
+   — it should download the video.
 5. Also check: right-click a link → **"Download with YTD"** with the helper
    stopped opens the extension Options page with the "helper was not running"
    banner.
@@ -174,7 +175,7 @@ Save persists defaults used to pre-fill the popup.
 | Firefox version (`about:support`) | |
 | Helper version (`ytd-helper --version` → `ytd-helper 0.1.0`) | |
 | Flows 1–5 all pass | yes / no |
-| Known issues observed (Queue % / post-processing status, long-download stall — both fixed in 0.1.0, see `docs/TROUBLESHOOTING.md`) | yes / no / n/a |
+| Re-check of known issues (Queue % / post-processing status, long-download stall — both fixed in 0.1.0; see `docs/TROUBLESHOOTING.md`) | pass / fail / n/a |
 | Notes / issues filed | |
 
 Overall: [ ] **Accepted for v0.1.0** · [ ] **Changes requested**

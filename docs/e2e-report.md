@@ -15,6 +15,16 @@ against real YouTube confirmed progress rising above 0 and reaching 100 %,
 `postprocessing` observed, `done`, and the merged, thumbnail-embedded file on
 disk. Release tag `v0.1.0` is created at this state.
 
+> **Post-E2E fixes not covered by the real-network runs below:** after this
+> E2E run, the final-review fixes landed in `bb4f7f2` (`install.sh` `rm`
+> guard), `f4ff66f` (popup subtitle-mode coercion), `bca4c2e` (cookie-aware
+> probe, shared probe cache, output-root guard, settings/Host validation,
+> extra YouTube hosts, reveal error handling) and `a04940d` (web UI Add-tab
+> and popup probe pass the saved/stored cookie browser to `/api/probe`). They
+> are pinned by unit tests (Python 177, Node 43, `test-install.sh` 63 at
+> `a04940d`) and listed in `CHANGELOG.md`; the evidence dated below was
+> recorded at `ea969e6`, `6755ce6` and `9d122ff`.
+
 Every command below was run against the real helper on this machine; the
 output is copied verbatim from the captured run logs. `$TOKEN` is the
 ephemeral 32-hex token from the throwaway E2E config; its literal value is
@@ -1085,9 +1095,12 @@ that completed without hanging).
 
 - `cli.py` accepts `--foreground` as a no-op ("always the case") — as designed.
 - The design spec's security note about rejecting `..`/template escapes inside
-  the configured output root is not enforced in `validate_options()` (only
-  `output.dir` non-emptiness is validated; the template is passed to yt-dlp
-  as-is). The docs in this change do not claim such validation.
+  the configured output root was not enforced in `validate_options()` at the
+  `ea969e6` state this report tested (only `output.dir` non-emptiness was
+  validated; the template was passed to yt-dlp as-is). It was added later in
+  the final-review fix `bca4c2e`: absolute or `..`-containing templates are
+  rejected and `build_command` verifies (after `realpath`) that the template
+  resolves inside the output root (see `CHANGELOG.md`).
 
 ## 13. Cleanup and teardown
 
@@ -1617,4 +1630,3 @@ actually ran, and this time the job was in `postprocessing` while they did.
   `360_r3`) was removed. Logs, evidence and `ffprobe.json` remain in `$SC`
   (scratch, safe to delete). No product code or tests were modified by this
   re-check.
-

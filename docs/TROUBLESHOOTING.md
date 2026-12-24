@@ -33,7 +33,27 @@ If you installed the systemd user service, also check
 `systemctl --user status ytd-helper.service`.
 
 You can also change the port in the web UI **Settings → Port**, but a port
-change only takes effect after you restart the helper.
+change only takes effect after you restart the helper. The same applies to a
+**Concurrency** change — the worker pool is created at startup, so a new
+concurrency also takes effect after a restart.
+
+---
+
+## Requests fail with `403 bad_host`
+
+The helper only answers requests whose `Host` header is a loopback name:
+`127.0.0.1`, `localhost` or `[::1]` (optionally with `:port`). Anything else
+— a LAN hostname, a reverse-proxy domain, a DNS-rebinding page — gets:
+
+```json
+{"error": {"code": "bad_host", "message": "Host header must be 127.0.0.1, localhost or [::1]"}}
+```
+
+This is deliberate hardening (it blocks DNS-rebinding pages from reading the
+token injected into the web UI). Open the web UI as
+`http://127.0.0.1:8756/` (or `http://localhost:8756/`) and set the
+extension's **Helper URL** to one of the same loopback origins; the extension
+Options page enforces the same rule.
 
 ---
 
@@ -89,24 +109,36 @@ ERROR: [youtube] <id>: Sign in to confirm you're not a bot. Use --cookies-from-b
 This is usually **IP reputation / YouTube-side**, not a YTD or yt-dlp bug. Two
 things usually help:
 
-- **Use cookies from a logged-in browser.** In the web UI: **Add → Advanced →
-  Cookies from browser → Firefox** (or set **Settings → Cookie browser** so it
-  is pre-filled), or in the extension popup **Advanced → Cookies from
-  browser → Firefox**. This passes yt-dlp `--cookies-from-browser firefox`
-  (or `chrome`, etc.).
+- **Use cookies from a logged-in browser.** In the web UI set **Settings →
+  Cookie browser → Firefox** — the Add tab probes with that saved cookie
+  browser. In the extension, pick the cookie browser in the popup's
+  **Advanced → Cookies from browser** before queuing; the popup's initial
+  probe uses the extension's stored default cookie browser (there is no
+  cookie picker on the Options page, so via the UI it is normally `none`) —
+  if the popup probe itself is bot-challenged, set Settings → Cookie browser
+  in the web UI and add the video there, or probe via the API (below). This
+  passes yt-dlp `--cookies-from-browser firefox` (or `chrome`, etc.) to both
+  the probe (`yt-dlp -J`) and the download; a queued job's probe always uses
+  that job's `cookies.browser` option.
 - **Run the command by hand** with the same flag to confirm the diagnosis:
 
   ```bash
   yt-dlp --cookies-from-browser firefox -J "https://www.youtube.com/watch?v=<id>"
   ```
 
-  (For `-J` probes only, `--extractor-args "youtube:player_client=web_embedded"`
-  is another workaround that sometimes works.)
+  The probe API accepts the same selector:
+  `GET /api/probe?url=<url>&cookies=firefox` (with the `X-YTD-Token` header;
+  invalid browser names return `400`). (For `-J` probes only,
+  `--extractor-args "youtube:player_client=web_embedded"` is another
+  workaround that sometimes works.)
 - Waiting or switching networks (VPN/mobile hotspot) also clears it when the
   block is IP-based.
 
-If it works manually with cookies but not from YTD, make sure the job's
-cookie browser option is set — the product does not add cookies on its own.
+If it works manually with cookies but not from YTD, make sure a cookie browser
+is set in **Settings** (web UI), **Options** (extension) or the job's
+**Advanced** options — the product does not add cookies unless you select
+one. Successful probe results are cached for about 10 minutes per URL and
+cookie browser, so changing the cookie browser triggers a fresh probe.
 
 ---
 
@@ -132,7 +164,8 @@ Fixes:
   ```
 
 - Or re-run the installer and accept the static build offer (it downloads
-  `ffmpeg` + `ffprobe` into `<data-dir>/bin/`; `amd64` and `arm64` supported):
+  `ffmpeg` + `ffprobe` into `<data-dir>/bin/`; `amd64` and `arm64` supported;
+  the URL is the vendor's current-release alias, not a version-pinned build):
 
   ```bash
   bash install.sh
@@ -225,10 +258,13 @@ Set the destination in the web UI: **Settings → Download directory** (e.g.
 directory is created if it does not exist. You can also set it per job in
 **Add → Advanced → Output directory**.
 
-The configured output directory is the allowed destination root: the helper
-does not restrict downloads to your home directory, so mounts/external drives
-are legitimate locations. (Reveal in the History tab only opens files recorded
-in the helper's history database.)
+The configured output directory is the allowed destination root for
+downloads: the helper does not restrict it to your home directory, so
+mounts/external drives are legitimate locations. Output must stay inside that
+root — a filename template that is absolute, contains `..` path segments, or
+resolves outside the directory (for example through a pre-existing symlink) is
+rejected with a validation error. (Reveal in the History tab only opens files
+recorded in the helper's history database.)
 
 If the drive is not mounted when a download starts, the directory will be
 created on the underlying filesystem (often the root disk) — mount the drive
@@ -247,8 +283,12 @@ lower-resolution formats (it picks the best available video+audio, whatever
 the resolution).
 
 If you specifically need a non-ladder height or custom format, download that
-item by hand from the extension's fallback **Copy yt-dlp command** and edit
-the `-f` selector (e.g. `-f "bestvideo[height<=240]+bestaudio/best"`).
+item by hand: run `yt-dlp` yourself and adjust the `-f` selector (e.g.
+`-f "bestvideo[height<=240]+bestaudio/best"`). To get a starting command, the
+extension's **Copy yt-dlp command** button copies one built from your saved
+default options — it appears only in the popup's **"YTD helper is not
+running"** panel (stop the helper, open the popup on a YouTube video page and
+click it), not while the helper is running.
 
 ---
 
@@ -278,8 +318,10 @@ merges formats and embeds the thumbnail/metadata, and it finishes `done` — see
 [`e2e-report.md`](e2e-report.md), "Final post-fix re-check addendum".
 
 If you still see the progress bar stuck at 0 % in `ytd-helper` 0.1.0, check
-`ytd-helper --version` and reinstall/update the helper; the extension's
-**Copy yt-dlp command** fallback still works in a terminal.
+`ytd-helper --version` and reinstall/update the helper. As a fallback, you can
+copy a yt-dlp command from the popup's **"YTD helper is not running"** panel
+(shown only while the helper is stopped; built from your saved default
+options) and run it in a terminal.
 
 ---
 
