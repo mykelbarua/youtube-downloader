@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YTD — YouTube Downloader</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="app-header">
+  <h1 class="brand">YTD</h1>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button type="button" class="tab active" data-tab="add" role="tab" aria-selected="true">Add</button>
+    <button type="button" class="tab" data-tab="queue" role="tab" aria-selected="false">Queue</button>
+    <button type="button" class="tab" data-tab="history" role="tab" aria-selected="false">History</button>
+    <button type="button" class="tab" data-tab="settings" role="tab" aria-selected="false">Settings</button>
+  </nav>
+</header>
+
+<div id="banner" class="banner hidden" role="alert"></div>
+
+<main>
+  <section class="panel" id="panel-add" data-panel="add" role="tabpanel" aria-label="Add">
+    <h2>Add a download</h2>
+    <form id="add-form" class="row-form" autocomplete="off">
+      <label class="field grow">Video or playlist URL
+        <input id="url-input" type="text" placeholder="Paste a YouTube video or playlist URL" spellcheck="false">
+      </label>
+      <button id="probe-btn" type="button" class="btn primary">Probe</button>
+    </form>
+    <p id="probe-result" class="result" role="status"></p>
+
+    <div id="add-options" hidden>
+      <div class="grid">
+        <label class="field">Quality
+          <select id="quality"></select>
+        </label>
+        <label class="field">Subtitle mode
+          <select id="sub-mode">
+            <option value="embed">Embed in video</option>
+            <option value="sidecar">Sidecar files</option>
+          </select>
+        </label>
+      </div>
+
+      <fieldset class="subtitles">
+        <legend>Subtitles</legend>
+        <div class="sub-groups">
+          <div>
+            <h3>Manual</h3>
+            <div id="subtitles-manual" class="checks" data-group="manual"></div>
+          </div>
+          <div>
+            <h3>Auto-generated</h3>
+            <div id="subtitles-auto" class="checks" data-group="auto"></div>
+          </div>
+        </div>
+      </fieldset>
+
+      <details id="advanced">
+        <summary>Advanced</summary>
+        <div class="grid">
+          <label class="field">Container
+            <select id="container">
+              <option value="mp4">mp4</option>
+              <option value="mkv">mkv</option>
+              <option value="webm">webm</option>
+              <option value="same">Same as source</option>
+            </select>
+          </label>
+          <label class="field">Codec
+            <select id="codec">
+              <option value="compatible">Compatible</option>
+              <option value="best">Best</option>
+            </select>
+          </label>
+          <div id="playlist-fields" class="field" hidden>
+            <label class="field">Playlist
+              <select id="playlist-mode">
+                <option value="all">All videos</option>
+                <option value="range">Range</option>
+                <option value="none">This video only</option>
+              </select>
+            </label>
+            <label class="field">Playlist range
+              <input id="playlist-range" type="text" placeholder="3-10 or 5">
+            </label>
+          </div>
+          <label class="field">Cookies from browser
+            <select id="cookies-browser">
+              <option value="none">None</option>
+              <option value="firefox">Firefox</option>
+              <option value="chrome">Chrome</option>
+              <option value="chromium">Chromium</option>
+              <option value="edge">Edge</option>
+              <option value="brave">Brave</option>
+              <option value="opera">Opera</option>
+              <option value="vivaldi">Vivaldi</option>
+              <option value="safari">Safari</option>
+            </select>
+          </label>
+          <label class="field">Output directory
+            <input id="output-dir" type="text" placeholder="~/Downloads" spellcheck="false">
+          </label>
+          <label class="field">Subfolder
+            <select id="output-subfolder">
+              <option value="none">None</option>
+              <option value="channel">Channel</option>
+              <option value="playlist">Playlist</option>
+            </select>
+          </label>
+          <label class="check"><input id="embed-thumbnail" type="checkbox" checked> Embed thumbnail</label>
+          <label class="check"><input id="add-metadata" type="checkbox" checked> Add metadata</label>
+        </div>
+      </details>
+
+      <div class="row-form">
+        <button id="add-btn" type="button" class="btn primary" disabled>Add to queue</button>
+        <span id="add-result" class="result" role="status"></span>
+        <a id="add-queue-link" href="#queue" class="link" hidden>View queue</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-queue" data-panel="queue" role="tabpanel" aria-label="Queue" hidden>
+    <h2>Queue</h2>
+    <p id="queue-status" class="result" role="status"></p>
+    <div id="queue-list" class="cards"></div>
+    <p id="queue-empty" class="empty" hidden>Nothing in the queue.</p>
+  </section>
+
+  <section class="panel" id="panel-history" data-panel="history" role="tabpanel" aria-label="History" hidden>
+    <h2>History</h2>
+    <p id="history-status" class="result" role="status"></p>
+    <div class="table-wrap">
+      <table class="history-table">
+        <thead>
+          <tr><th>Date</th><th>Title</th><th>Status</th><th>Size</th><th></th></tr>
+        </thead>
+        <tbody id="history-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-settings" data-panel="settings" role="tabpanel" aria-label="Settings" hidden>
+    <h2>Settings</h2>
+    <form id="settings-form" autocomplete="off">
+      <div class="grid">
+        <label class="field">Port
+          <input id="set-port" type="number" min="1" max="65535">
+          <span class="hint">Port changes need a restart of ytd-helper.</span>
+        </label>
+        <label class="field">Concurrency
+          <input id="set-concurrency" type="number" min="1" max="32">
+        </label>
+        <label class="field">Default quality
+          <select id="set-quality">
+            <option value="best">Best</option>
+            <option value="2160">2160p</option>
+            <option value="1440">1440p</option>
+            <option value="1080">1080p</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+            <option value="360">360p</option>
+            <option value="audio">Audio only</option>
+          </select>
+        </label>
+        <label class="field">Default codec
+          <select id="set-codec">
+            <option value="compatible">Compatible</option>
+            <option value="best">Best</option>
+          </select>
+        </label>
+        <label class="field">Default container
+          <select id="set-container">
+            <option value="mp4">mp4</option>
+            <option value="mkv">mkv</option>
+            <option value="webm">webm</option>
+            <option value="same">Same as source</option>
+          </select>
+        </label>
+        <label class="field">Cookie browser
+          <select id="set-cookies">
+            <option value="none">None</option>
+            <option value="firefox">Firefox</option>
+            <option value="chrome">Chrome</option>
+            <option value="chromium">Chromium</option>
+            <option value="edge">Edge</option>
+            <option value="brave">Brave</option>
+            <option value="opera">Opera</option>
+            <option value="vivaldi">Vivaldi</option>
+            <option value="safari">Safari</option>
+          </select>
+        </label>
+      </div>
+
+      <h3>Output</h3>
+      <div class="grid">
+        <label class="field">Download directory
+          <input id="set-output-dir" type="text" placeholder="~/Downloads" spellcheck="false">
+        </label>
+        <label class="field">Subfolder
+          <select id="set-output-subfolder">
+            <option value="none">None</option>
+            <option value="channel">Channel</option>
+            <option value="playlist">Playlist</option>
+          </select>
+        </label>
+        <label class="field">Filename template
+          <input id="set-output-template" type="text" spellcheck="false">
+        </label>
+        <label class="check"><input id="set-restrict-filenames" type="checkbox"> Restrict filenames to ASCII</label>
+      </div>
+
+      <h3>Subtitles</h3>
+      <div class="grid">
+        <label class="field">Subtitle mode
+          <select id="set-sub-mode">
+            <option value="none">None</option>
+            <option value="sidecar">Sidecar files</option>
+            <option value="embed">Embed in video</option>
+          </select>
+        </label>
+        <label class="field">Sidecar format
+          <select id="set-sub-sidecar-format">
+            <option value="srt">srt</option>
+            <option value="vtt">vtt</option>
+            <option value="ass">ass</option>
+          </select>
+        </label>
+        <label class="field">Subtitle languages
+          <input id="set-sub-langs" type="text" placeholder="en, bn" spellcheck="false">
+        </label>
+        <label class="check"><input id="set-sub-auto" type="checkbox"> Also download auto-generated captions</label>
+      </div>
+
+      <h3>Playlist</h3>
+      <div class="grid">
+        <label class="field">Playlist mode
+          <select id="set-playlist-mode">
+            <option value="all">All videos</option>
+            <option value="range">Range</option>
+            <option value="none">This video only</option>
+          </select>
+        </label>
+        <label class="field">Playlist range
+          <input id="set-playlist-range" type="text" placeholder="3-10 or 5">
+        </label>
+      </div>
+
+      <h3>Post-processing</h3>
+      <div class="grid">
+        <label class="check"><input id="set-embed-thumbnail" type="checkbox"> Embed thumbnail</label>
+        <label class="check"><input id="set-add-metadata" type="checkbox"> Add metadata</label>
+      </div>
+
+      <div class="row-form">
+        <button id="settings-save" type="submit" class="btn primary">Save</button>
+        <span id="settings-result" class="result" role="status"></span>
+      </div>
+    </form>
+
+    <div class="token-box">
+      <h3>API token</h3>
+      <p class="hint">The browser extension uses this token to talk to the helper.</p>
+      <code id="token-display" class="token">—</code>
+      <button id="token-copy" type="button" class="btn">Copy</button>
+      <span id="token-copy-note" class="result" role="status"></span>
+    </div>
+  </section>
+</main>
+
+<script>window.YTD_TOKEN="__YTD_TOKEN__";</script>
+<script src="app.js"></script>
+</body>
+</html>
