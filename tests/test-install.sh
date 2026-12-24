@@ -56,7 +56,8 @@ exit 0
 EOF
 chmod +x "$T/fakebin/systemctl"
 # Stale copy from a previous install must be wiped before the fresh copy.
-mkdir -p "$T/data/app"
+mkdir -p "$T/data/app/ytd_helper"
+: > "$T/data/app/ytd_helper/__init__.py"
 printf 'stale\n' > "$T/data/app/stale.txt"
 
 wrapper_runs() { "$T/bin/ytd-helper" --version 2>/dev/null | grep -q '^ytd-helper '; }
@@ -238,6 +239,61 @@ check "file preserved" test -f "$T/guard/afile"
 if [ "$FAIL" -ne 0 ]; then
   echo "--- guard logs ---"
   cat "$T/guard"/c*.log 2>/dev/null || true
+  echo "test-install.sh: $PASS passed, $FAIL failed"
+  exit 1
+fi
+
+echo "== install safety guards =="
+# G1: --data-dir == $HOME (even with a previous install marker present).
+mkdir -p "$T/guard/i1home/app/ytd_helper"
+: > "$T/guard/i1home/app/ytd_helper/__init__.py"
+printf 'keep\n' > "$T/guard/i1home/app/keep.txt"
+rc=0
+HOME="$T/guard/i1home" PATH="$T/fakebin:$PATH" bash "$REPO/install.sh" \
+  --yes --no-service --data-dir "$T/guard/i1home" --bin-dir "$T/guard/i1bin" \
+  </dev/null > "$T/guard/i1.log" 2>&1 || rc=$?
+check "install refuses --data-dir == HOME" test "$rc" -ne 0
+check "HOME app contents preserved after refusal" test -f "$T/guard/i1home/app/keep.txt"
+check "install refusal reports unsafe data dir" grep -q 'refusing unsafe data directory' "$T/guard/i1.log"
+
+# G2: --data-dir is an ancestor of $HOME.
+mkdir -p "$T/guard/i2/childhome" "$T/guard/i2/app/ytd_helper"
+: > "$T/guard/i2/app/ytd_helper/__init__.py"
+printf 'keep\n' > "$T/guard/i2/app/keep.txt"
+rc=0
+HOME="$T/guard/i2/childhome" PATH="$T/fakebin:$PATH" bash "$REPO/install.sh" \
+  --yes --no-service --data-dir "$T/guard/i2" --bin-dir "$T/guard/i2bin" \
+  </dev/null > "$T/guard/i2.log" 2>&1 || rc=$?
+check "install refuses --data-dir ancestor of HOME" test "$rc" -ne 0
+check "ancestor app contents preserved after refusal" test -f "$T/guard/i2/app/keep.txt"
+
+# G3: pre-existing app/ dir without the ytd_helper marker must not be removed.
+mkdir -p "$T/guard/i3/data/app" "$T/guard/i3home"
+printf 'keep\n' > "$T/guard/i3/data/app/randomfile"
+rc=0
+HOME="$T/guard/i3home" PATH="$T/fakebin:$PATH" bash "$REPO/install.sh" \
+  --yes --no-service --data-dir "$T/guard/i3/data" --bin-dir "$T/guard/i3bin" \
+  </dev/null > "$T/guard/i3.log" 2>&1 || rc=$?
+check "install refuses app dir without marker" test "$rc" -ne 0
+check "unmarked app dir preserved" test -f "$T/guard/i3/data/app/randomfile"
+check "no helper copied over unmarked app dir" test ! -e "$T/guard/i3/data/app/ytd_helper"
+check "install refusal reports missing marker" grep -q 'missing ytd_helper/__init__.py' "$T/guard/i3.log"
+
+# G4: symlinked HOME — --data-dir points at the canonical home.
+mkdir -p "$T/guard/i4real/app/ytd_helper"
+: > "$T/guard/i4real/app/ytd_helper/__init__.py"
+printf 'keep\n' > "$T/guard/i4real/app/keep.txt"
+ln -s "$T/guard/i4real" "$T/guard/i4link"
+rc=0
+HOME="$T/guard/i4link" PATH="$T/fakebin:$PATH" bash "$REPO/install.sh" \
+  --yes --no-service --data-dir "$T/guard/i4real" --bin-dir "$T/guard/i4bin" \
+  </dev/null > "$T/guard/i4.log" 2>&1 || rc=$?
+check "install refuses canonical HOME (symlinked home)" test "$rc" -ne 0
+check "real home app preserved (symlinked home guard)" test -f "$T/guard/i4real/app/keep.txt"
+
+if [ "$FAIL" -ne 0 ]; then
+  echo "--- install guard logs ---"
+  cat "$T/guard"/i*.log 2>/dev/null || true
   echo "test-install.sh: $PASS passed, $FAIL failed"
   exit 1
 fi

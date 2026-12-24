@@ -171,9 +171,49 @@ check_helper_source() {
   fi
 }
 
+validate_data_dir() {
+  # Refuse DATA_DIR values that make `rm -rf "$DATA_DIR/app"` dangerous
+  # (empty, /, HOME, or an ancestor of HOME) and only replace a pre-existing
+  # app/ directory that looks like a previous ytd-helper install.
+  local canon_home canon_data unsafe=""
+  if [ -z "$DATA_DIR" ] || [ -z "$HOME" ]; then
+    printf 'error: refusing to use an empty data directory path\n' >&2
+    return 1
+  fi
+  # Canonicalize both sides so symlinked homes and `..` cannot dodge the guards.
+  canon_home="$HOME"
+  if [ -d "$HOME" ]; then
+    canon_home=$(cd "$HOME" 2>/dev/null && pwd -P) || canon_home="$HOME"
+  fi
+  canon_data=$(cd "$DATA_DIR" 2>/dev/null && pwd -P) || canon_data=""
+  if [ -z "$canon_data" ] || [ "$canon_data" = "/" ] || [ "$canon_data" = "$canon_home" ]; then
+    unsafe=1
+  elif [ -n "$canon_home" ] && [ "$canon_home" != "/" ]; then
+    case "$canon_home" in
+      "$canon_data"/*) unsafe=1 ;; # DATA_DIR is an ancestor of HOME
+    esac
+  fi
+  if [ -n "$unsafe" ]; then
+    printf 'error: refusing unsafe data directory: %s\n' "${canon_data:-$DATA_DIR}" >&2
+    return 1
+  fi
+  # Positive marker: an existing app/ dir may only be replaced when it was
+  # laid out by a previous install.sh run. A missing app/ dir needs no removal.
+  if [ -e "$canon_data/app" ] || [ -L "$canon_data/app" ]; then
+    if [ ! -f "$canon_data/app/ytd_helper/__init__.py" ]; then
+      printf 'error: refusing to replace %s: not a ytd-helper app directory (missing ytd_helper/__init__.py)\n' "$canon_data/app" >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+
 copy_helper() {
+  validate_data_dir || exit 1
   say "Copying helper to $DATA_DIR/app"
-  rm -rf "$DATA_DIR/app"
+  if [ -e "$DATA_DIR/app" ] || [ -L "$DATA_DIR/app" ]; then
+    rm -rf -- "$DATA_DIR/app"
+  fi
   cp -a "$SCRIPT_DIR/helper" "$DATA_DIR/app"
 }
 
