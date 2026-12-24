@@ -21,7 +21,7 @@ quality, with these subtitles" a click-or-paste job while keeping the proven
 yt-dlp engine underneath. Everything is local: the daemon binds localhost
 only, there is no cloud service and no telemetry.
 
-Version 0.1.0 · Linux · Firefox-validated (Chromium best-effort, untested).
+Version 0.1.1 · Linux · Firefox-validated (Chromium best-effort, untested).
 
 ---
 
@@ -382,7 +382,7 @@ Run from the repository without installing:
 helper/ytd-helper --port 8756          # serves http://127.0.0.1:8756/
 helper/ytd-helper --open               # opens the web UI once ready
 helper/ytd-helper --config /tmp/c.json --data-dir /tmp/d   # isolated state
-helper/ytd-helper --version            # ytd-helper 0.1.0
+helper/ytd-helper --version            # ytd-helper 0.1.1
 ```
 
 Tests (run from the repo root; the Python suite runs in a subshell so the
@@ -420,7 +420,7 @@ youtube-downloader/
 ├── helper/
 │   ├── ytd-helper             # repo wrapper: PYTHONPATH=self, python3 -m ytd_helper "$@"
 │   ├── ytd_helper/
-│   │   ├── __init__.py        # __version__ = "0.1.0"
+│   │   ├── __init__.py        # __version__ = "0.1.1"
 │   │   ├── __main__.py
 │   │   ├── cli.py             # argparse entry, binary resolution, serve, shutdown
 │   │   ├── config.py          # DEFAULTS, config.json load/save (0600), token

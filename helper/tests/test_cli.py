@@ -83,7 +83,7 @@ class CliSubprocessTest(unittest.TestCase):
             capture_output=True, text=True, env=_cli_env(), timeout=30,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("0.1.0", proc.stdout)
+        self.assertIn("0.1.1", proc.stdout)
         self.assertEqual(proc.stdout.strip(), f"ytd-helper {__version__}")
         self.assertEqual(proc.stderr, "")
 
@@ -136,7 +136,7 @@ class CliSubprocessTest(unittest.TestCase):
             capture_output=True, text=True, env=env, timeout=30,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("0.1.0", proc.stdout)
+        self.assertIn("0.1.1", proc.stdout)
         self.assertEqual(proc.stderr, "")
 
 

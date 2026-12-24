@@ -234,7 +234,7 @@ Common causes and messages:
   `journalctl --user -u ytd-helper.service -e`.
 
 Check that it is alive with `curl -s http://127.0.0.1:8756/api/health`
-(expects `{"ok": true, "version": "0.1.0"}`).
+(expects `{"ok": true, "version": "0.1.1"}`).
 
 ---
 
