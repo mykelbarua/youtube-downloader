@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>YTD embed fixture</title>
+  </head>
+  <body>
+    <h1>YTD embed fixture</h1>
+    <p>
+      Two YouTube iframes (one injected after 500 ms to exercise the content
+      script's MutationObserver) and one non-YouTube iframe. Expected badge: 2.
+    </p>
+    <div id="embeds">
+      <iframe
+        id="embed-static"
+        width="560"
+        height="315"
+        src="https://www.youtube.com/embed/TwssnWvBqws?controls=0&rel=0&modestbranding=1"
+        title="Course video (static embed)"
+        allowfullscreen
+      ></iframe>
+      <iframe
+        id="embed-non-youtube"
+        width="320"
+        height="180"
+        src="https://example.com/v.mp4"
+        title="Non-YouTube iframe"
+      ></iframe>
+    </div>
+    <script>
+      // Lazily inject the second embed so the debounced MutationObserver rescan
+      // is exercised (jNQXAC9IVRw is the probe-verified "Me at the zoo" id).
+      window.setTimeout(function () {
+        var iframe = document.createElement("iframe");
+        iframe.id = "embed-lazy";
+        iframe.width = "560";
+        iframe.height = "315";
+        iframe.src = "https://www.youtube-nocookie.com/embed/jNQXAC9IVRw?rel=0";
+        iframe.title = "Me at the zoo (lazy embed)";
+        iframe.setAttribute("allowfullscreen", "");
+        document.getElementById("embeds").appendChild(iframe);
+      }, 500);
+    </script>
+  </body>
+</html>

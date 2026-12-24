@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "YTD — YouTube Downloader",
+  "version": "0.1.0",
+  "permissions": ["contextMenus", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["lib/yt-urls.js", "content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ytd-downloader@mykel.local",
+      "strict_min_version": "109.0"
+    }
+  },
+  "icons": {
+    "128": "icon.png"
+  }
+}
