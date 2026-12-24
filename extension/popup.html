@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YTD — YouTube Downloader</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <h1>YTD</h1>
+        <button id="header-options" class="link-button" type="button">
+          Options
+        </button>
+      </header>
+
+      <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+
+      <section id="helper-down" class="panel" hidden>
+        <h2>YTD helper is not running</h2>
+        <p>Start the helper in a terminal, then reopen this popup:</p>
+        <pre class="snippet">helper/ytd-helper</pre>
+        <p class="hint">
+          Or <code>ytd-helper</code> if it is installed on your PATH. It
+          listens on <code>http://127.0.0.1:8756</code> by default.
+        </p>
+        <div class="actions">
+          <button id="copy-command" type="button">Copy yt-dlp command</button>
+          <button id="open-options-down" type="button">Open options</button>
+        </div>
+        <p id="copy-unavailable" class="hint" hidden>
+          Open a YouTube video page to copy a yt-dlp command.
+        </p>
+        <pre id="copy-command-text" class="snippet command-text" hidden></pre>
+        <p id="copy-feedback" class="hint" role="status" hidden></p>
+      </section>
+
+      <section id="token-rejected" class="panel" hidden>
+        <h2>Token rejected</h2>
+        <p>Token rejected — open options and re-paste it</p>
+        <div class="actions">
+          <button id="open-options-token" type="button">Open options</button>
+        </div>
+      </section>
+
+      <section id="embeds-panel" class="panel" hidden>
+        <h2>YouTube videos on this page</h2>
+        <ul id="embeds-list" class="embeds"></ul>
+        <p id="embeds-empty" class="hint" hidden>
+          No YouTube videos found on this page.
+        </p>
+      </section>
+
+      <section id="probe-error" class="panel" hidden>
+        <p id="probe-error-text" class="error-box" role="alert"></p>
+        <div class="actions">
+          <button id="retry-probe" type="button">Try again</button>
+          <button id="back-to-embeds" type="button" hidden>
+            Back to videos
+          </button>
+        </div>
+      </section>
+
+      <section id="form-panel" class="panel" hidden>
+        <div class="video-meta">
+          <h2 id="video-title"></h2>
+          <p id="video-sub" class="hint" hidden></p>
+        </div>
+
+        <form id="options-form">
+          <div class="field">
+            <label for="quality">Quality</label>
+            <select id="quality"></select>
+          </div>
+
+          <fieldset class="field subtitles">
+            <legend>Subtitles</legend>
+            <div class="row">
+              <label for="sub-mode">Mode</label>
+              <select id="sub-mode">
+                <option value="none">None</option>
+                <option value="sidecar">Sidecar files</option>
+                <option value="embed">Embed in video</option>
+              </select>
+            </div>
+            <label class="check">
+              <input type="checkbox" id="sub-auto" />
+              Include auto-generated captions
+            </label>
+            <div class="sub-block">
+              <span class="label">Manual</span>
+              <div id="subs-manual" class="lang-list"></div>
+            </div>
+            <div class="sub-block">
+              <span class="label">Auto-generated</span>
+              <div id="subs-auto" class="lang-list"></div>
+            </div>
+          </fieldset>
+
+          <details class="advanced">
+            <summary>Advanced</summary>
+            <div class="field">
+              <label for="container">Container</label>
+              <select id="container">
+                <option value="same">Same as source</option>
+                <option value="mp4">mp4</option>
+                <option value="mkv">mkv</option>
+                <option value="webm">webm</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="codec">Codec</label>
+              <select id="codec">
+                <option value="compatible">Compatible (H.264/AAC)</option>
+                <option value="best">Best</option>
+              </select>
+            </div>
+            <div class="field" id="playlist-field" hidden>
+              <label for="playlist-mode">Playlist</label>
+              <div class="row">
+                <select id="playlist-mode">
+                  <option value="all">All videos</option>
+                  <option value="range">Range</option>
+                  <option value="none">This video only</option>
+                </select>
+                <input
+                  id="playlist-range"
+                  type="text"
+                  placeholder="e.g. 3-10"
+                  aria-label="Playlist range"
+                />
+              </div>
+            </div>
+            <div class="field">
+              <label for="cookies-browser">Cookies from browser</label>
+              <select id="cookies-browser">
+                <option value="none">None</option>
+                <option value="firefox">Firefox</option>
+                <option value="chrome">Chrome</option>
+                <option value="chromium">Chromium</option>
+                <option value="edge">Edge</option>
+                <option value="brave">Brave</option>
+                <option value="opera">Opera</option>
+                <option value="vivaldi">Vivaldi</option>
+                <option value="safari">Safari</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="output-dir">Output directory</label>
+              <input id="output-dir" type="text" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label for="output-subfolder">Subfolder</label>
+              <select id="output-subfolder">
+                <option value="none">None</option>
+                <option value="channel">Channel</option>
+                <option value="playlist">Playlist</option>
+              </select>
+            </div>
+            <label class="check">
+              <input type="checkbox" id="embed-thumbnail" />
+              Embed thumbnail
+            </label>
+            <label class="check">
+              <input type="checkbox" id="add-metadata" />
+              Add metadata
+            </label>
+          </details>
+
+          <div id="form-error" class="error-box" role="alert" hidden></div>
+          <div class="actions">
+            <button id="download-button" class="primary" type="submit">
+              Download
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section id="success-panel" class="panel" hidden>
+        <h2>Queued</h2>
+        <p>Job <code id="job-id"></code> is in the queue.</p>
+        <div class="actions">
+          <button id="open-queue" class="primary" type="button">
+            Open queue
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <script src="lib/yt-urls.js"></script>
+    <script src="lib/api.js"></script>
+    <script src="lib/cmd.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

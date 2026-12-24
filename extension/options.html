@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YTD — Options</title>
+    <link rel="stylesheet" href="popup.css" />
+    <style>
+      body {
+        width: auto;
+        min-width: 440px;
+        max-width: 620px;
+        margin: 0 auto;
+      }
+
+      .options {
+        padding: 16px 18px 24px;
+      }
+
+      .options h1 {
+        margin: 0 0 12px;
+        font-size: 18px;
+        letter-spacing: 0.02em;
+      }
+
+      .options .panel {
+        margin: 0 0 12px;
+        padding: 12px 14px;
+      }
+
+      .options .panel h2 {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+
+      .options .field {
+        margin: 0 0 10px;
+      }
+
+      .options .check {
+        margin: 0 0 6px;
+      }
+
+      .token-row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      .token-row input {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      input[type="password"] {
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--panel);
+        color: var(--text);
+        font: inherit;
+        padding: 4px 6px;
+      }
+
+      .inline-error {
+        margin: 3px 0 0;
+        color: var(--error-text);
+        font-size: 12px;
+      }
+
+      .banner {
+        margin: 0 0 12px;
+      }
+
+      .connection-status {
+        margin: 8px 0 0;
+      }
+
+      .connection-status[data-state="ok"],
+      .save-status[data-state="ok"] {
+        color: #1b7f3b;
+      }
+
+      .connection-status[data-state="error"],
+      .save-status[data-state="error"] {
+        color: var(--error-text);
+      }
+
+      .save-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .save-status {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="options">
+      <h1>YTD options</h1>
+
+      <p id="helper-down-banner" class="error-box banner" role="alert" hidden>YTD helper was not running when you used the context menu — fix the connection above.</p>
+
+      <form id="settings-form" novalidate>
+        <section class="panel">
+          <h2>Helper connection</h2>
+
+          <div class="field">
+            <label for="base">Helper URL</label>
+            <input
+              id="base"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="http://127.0.0.1:8756"
+              aria-describedby="base-error"
+            />
+            <p id="base-error" class="inline-error" role="alert" hidden>must be http://127.0.0.1 or http://localhost</p>
+          </div>
+
+          <div class="field">
+            <label for="token">Token</label>
+            <div class="token-row">
+              <input
+                id="token"
+                type="password"
+                spellcheck="false"
+                autocomplete="off"
+                aria-describedby="token-hint"
+              />
+              <button
+                id="toggle-token"
+                type="button"
+                aria-pressed="false"
+                aria-label="Show token"
+              >
+                Show
+              </button>
+            </div>
+            <p id="token-hint" class="hint" hidden>Copy the token from the web UI → Settings tab</p>
+          </div>
+
+          <div class="actions">
+            <button id="test-connection" type="button">Test connection</button>
+          </div>
+          <p
+            id="connection-status"
+            class="status connection-status"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></p>
+        </section>
+
+        <section class="panel">
+          <h2>Default download options</h2>
+          <p class="hint">
+            Used to pre-fill the popup form when you queue a download.
+          </p>
+
+          <div class="field">
+            <label for="quality">Quality</label>
+            <select id="quality">
+              <option value="best">Best</option>
+              <option value="2160">2160p (4K)</option>
+              <option value="1440">1440p</option>
+              <option value="1080">1080p</option>
+              <option value="720">720p</option>
+              <option value="480">480p</option>
+              <option value="360">360p</option>
+              <option value="audio">Audio only</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="codec">Codec</label>
+            <select id="codec">
+              <option value="compatible">Compatible (H.264/AAC)</option>
+              <option value="best">Best</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="container">Container</label>
+            <select id="container">
+              <option value="mp4">mp4</option>
+              <option value="mkv">mkv</option>
+              <option value="webm">webm</option>
+              <option value="same">Same as source</option>
+            </select>
+          </div>
+
+          <fieldset class="field subtitles">
+            <legend>Subtitles</legend>
+            <div class="row">
+              <label for="sub-mode">Mode</label>
+              <select id="sub-mode">
+                <option value="none">None</option>
+                <option value="sidecar">Sidecar files</option>
+                <option value="embed">Embed in video</option>
+              </select>
+            </div>
+            <label class="check">
+              <input type="checkbox" id="sub-auto" />
+              Include auto-generated captions
+            </label>
+          </fieldset>
+
+          <div class="field">
+            <label for="output-dir">Output directory</label>
+            <input id="output-dir" type="text" spellcheck="false" />
+          </div>
+
+          <div class="field">
+            <label for="output-subfolder">Subfolder</label>
+            <select id="output-subfolder">
+              <option value="none">None</option>
+              <option value="channel">Channel</option>
+              <option value="playlist">Playlist</option>
+            </select>
+          </div>
+
+          <label class="check">
+            <input type="checkbox" id="embed-thumbnail" />
+            Embed thumbnail
+          </label>
+          <label class="check">
+            <input type="checkbox" id="add-metadata" />
+            Add metadata
+          </label>
+        </section>
+
+        <div class="save-row">
+          <button id="save" class="primary" type="submit">Save</button>
+          <p
+            id="save-status"
+            class="status save-status"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></p>
+        </div>
+      </form>
+    </main>
+
+    <script src="lib/yt-urls.js"></script>
+    <script src="lib/api.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>
