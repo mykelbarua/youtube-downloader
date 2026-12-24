@@ -150,9 +150,12 @@ once the server is up). The helper binds `127.0.0.1` only.
   helper restart), parallel fragments (default 4 fragments per download via
   `yt-dlp -N`; 1 disables parallelism; applies to new jobs immediately),
   default quality/codec/container, cookie browser, output
-  directory/subfolder/filename template/restrict-filenames, subtitle defaults,
-  playlist defaults, post-processing defaults, and the **API token** (display
-  + **Copy**) used to pair the extension.
+  directory/subfolder/filename template/restrict-filenames (the output
+  directory defaults to `~/Downloads/Video` and is created automatically if
+  missing), subtitle defaults, playlist defaults, post-processing defaults,
+  and the **API token** (display + **Copy**) used to pair the extension.
+  When the helper is reachable the extension popup reads these Settings on
+  open and uses them for popup downloads too.
 
 ### Quality select
 
@@ -216,9 +219,10 @@ machine has no Chromium browser, and v1 is validated on Firefox only.
 
 - **Popup on a YouTube watch or Shorts page** — probes the video through the
   helper (title, available quality ladder, subtitle languages) using the
-  extension's stored default cookie browser when one is set, shows the options
-  form pre-filled from your saved defaults → **Download** queues the job →
-  **Open queue** opens the web UI.
+  effective cookie browser (the helper's Settings when reachable), shows the
+  options form pre-filled from the helper's Settings — falling back to the
+  extension's saved defaults when the helper is unreachable — → **Download**
+  queues the job → **Open queue** opens the web UI.
 - **Popup on any other page** — lists the YouTube videos embedded on the page
   (title via YouTube oEmbed); pick one → same options form.
 - **Toolbar badge** — number of YouTube embeds detected on the current tab.
@@ -234,9 +238,10 @@ machine has no Chromium browser, and v1 is validated on Firefox only.
 - **Token rejected (401)** — shows "Token rejected — open options and re-paste
   it".
 - **Options page** — Helper URL + Token + **Test connection**; default
-  download options used to pre-fill the popup (quality, codec, container,
-  subtitle mode/auto, output directory/subfolder, embed thumbnail, add
-  metadata).
+  download options (quality, codec, container, subtitle mode/auto, output
+  directory/subfolder, embed thumbnail, add metadata) used to pre-fill the
+  popup when the helper is unreachable (while it is running, the web UI
+  Settings take priority, including the Download directory).
 
 ---
 
@@ -269,15 +274,15 @@ queueing. Defaults come from `config.py` / the Settings tab.
 | `quality` | `best`, `2160`, `1440`, `1080`, `720`, `480`, `360`, `audio` | `best` | Target maximum height (`bestvideo[height<=N]…`), `best` for the best available, or `audio` for audio-only (`bestaudio/best`). |
 | `codec` | `compatible`, `best` | `compatible` | `compatible` prefers MP4 video + M4A audio; the selector restricts containers, not codecs — the MP4 video may be H.264, AV1 or VP9 (commonly H.264; audio is AAC in M4A). `best` ignores container preference for the highest quality. |
 | `container` | `mp4`, `mkv`, `webm`, `same` | `mp4` | Merged output container (`--merge-output-format`); `same` leaves yt-dlp's default. Embedding subtitles into `webm` is rejected. |
-| `fragments` | integer `1`–`16` | `4` | Parallel fragment downloads, passed to yt-dlp as `-N <n>` (only when > 1). Default `4`; `1` disables parallelism and emits no `-N` flag. Optional in a job payload (missing means `4`); any other type/range is rejected with `400`. The web UI Add tab and the extension popup send the current default (Settings → Parallel fragments / extension options) with each new job, so changes apply immediately without a restart; the `yt-dlp -J` probe is unaffected. |
+| `fragments` | integer `1`–`16` | `4` | Parallel fragment downloads, passed to yt-dlp as `-N <n>` (only when > 1). Default `4`; `1` disables parallelism and emits no `-N` flag. Optional in a job payload (missing means `4`); any other type/range is rejected with `400`. The web UI Add tab and the extension popup send the current default (Settings → Parallel fragments, which the popup syncs on open; the extension options value is the offline fallback) with each new job, so changes apply immediately without a restart; the `yt-dlp -J` probe is unaffected. |
 | `subtitles.langs` | list of language codes from the probe, e.g. `["en","bn"]` | `[]` | Subtitle languages to fetch. Required (or `subtitles.auto`) when mode is not `none`. |
 | `subtitles.auto` | boolean | `false` | Also download auto-generated captions (`--write-auto-subs`). |
 | `subtitles.mode` | `none`, `sidecar`, `embed` | `none` | No subtitles, sidecar files next to the video, or embedded into the container. |
 | `subtitles.sidecar_format` | `srt`, `vtt`, `ass` | `srt` | Conversion format for sidecar subtitles (`--convert-subs`). |
 | `playlist.mode` | `all`, `range`, `none` | `all` | For playlist URLs: download every entry, a range (`--playlist-items`), or `--no-playlist` (this video only). |
 | `playlist.range` | `3-10` or `5` | `""` | Entry range, used when `playlist.mode` is `range`. |
-| `cookies.browser` | `none`, `firefox`, `chrome`, `chromium`, `edge`, `brave`, `opera`, `vivaldi`, `safari` | `none` | Pass `--cookies-from-browser <name>` from your logged-in browser profile (age-restricted / members-only videos, or private videos you own) to both the job's probe and its download. The web UI Add tab probes with the saved Settings cookie browser; the popup probe uses its stored default cookie browser (when one is set). |
-| `output.dir` | path string (supports `~`) | `~/Downloads` | Destination directory and the allowed output root. Saving it in Settings creates it if missing. Not limited to your home directory (mounts/external drives are fine), but output must stay inside it: an absolute or `..`-containing `output.template`, or a template path that resolves outside it (including via a symlink), is rejected. |
+| `cookies.browser` | `none`, `firefox`, `chrome`, `chromium`, `edge`, `brave`, `opera`, `vivaldi`, `safari` | `none` | Pass `--cookies-from-browser <name>` from your logged-in browser profile (age-restricted / members-only videos, or private videos you own) to both the job's probe and its download. The web UI Add tab probes with the saved Settings cookie browser; the popup syncs the helper's Settings on open, so its probe uses that cookie browser too (falling back to its stored default when the helper is unreachable). |
+| `output.dir` | path string (supports `~`) | `~/Downloads/Video` | Destination directory and the allowed output root, created automatically if missing (at helper startup, when a job starts, and when saved in Settings). Not limited to your home directory (mounts/external drives are fine), but output must stay inside it: an absolute or `..`-containing `output.template`, or a template path that resolves outside it (including via a symlink), is rejected. |
 | `output.subfolder` | `none`, `channel`, `playlist` | `none` | One of the three values (validated). `channel`/`playlist` prefix the filename template with `%(channel)s/` or `%(playlist_title)s/`. |
 | `output.template` | yt-dlp output template | `%(title)s [%(id)s].%(ext)s` | Output filename template. Must be relative and must not contain `..` path segments; validated before queueing and again when building the yt-dlp command. |
 | `output.restrict_filenames` | boolean | `false` | Restrict filenames to ASCII (`--restrict-filenames`). |
@@ -310,9 +315,10 @@ Helper-level settings (Settings tab / `config.json`), not per-job options:
 
 Notes: private videos can only work with the owner's own browser cookies.
 Cookie settings cover probing too: the web UI Add tab probes with the saved
-Settings cookie browser, the extension popup probe uses its stored default
-cookie browser (when one is set), a queued job probes with the job's own
-`cookies.browser`, and the probe API accepts
+Settings cookie browser, the extension popup syncs the helper's Settings on
+open (so its probe uses the Settings cookie browser, falling back to its
+stored default when the helper is unreachable), a queued job probes with the
+job's own `cookies.browser`, and the probe API accepts
 `GET /api/probe?url=…&cookies=<browser>` (invalid values → `400`). Probe results
 are cached in memory for about 10 minutes per URL and effective cookie
 browser. Live/premiere downloads depend entirely on yt-dlp and are
@@ -394,12 +400,13 @@ node --test extension/tests/*.test.js
 bash tests/test-install.sh
 ```
 
-- `helper/tests` — 184 `unittest` tests covering config, binary resolution,
-  option validation, yt-dlp command building, store, probe, job runner, HTTP
-  server, CLI and web UI surface.
-- `extension/tests` — 55 Node tests for the URL helpers, the yt-dlp command
-  builder, popup subtitle-mode coercion, parallel-fragments wiring and probe
-  cookie forwarding, sharing
+- `helper/tests` — 192 `unittest` tests covering config, binary resolution,
+  option validation, yt-dlp command building, store, probe, job runner
+  (including output-directory creation), HTTP server, CLI (including startup
+  output-directory creation) and web UI surface.
+- `extension/tests` — 61 Node tests for the URL helpers, the yt-dlp command
+  builder, popup subtitle-mode coercion, parallel-fragments wiring, probe
+  cookie forwarding and popup helper-Settings sync, sharing
   golden cases with Python in `tests/fixtures/option-cases.json`.
 - `tests/test-install.sh` — offline installer/uninstaller test (63 checks; fake
   `yt-dlp`/`systemctl`, no network, including installer/uninstaller safety
@@ -442,7 +449,7 @@ youtube-downloader/
 │   ├── popup.html / popup.js / popup.css
 │   ├── options.html / options.js
 │   ├── lib/                   # yt-urls.js, cmd.js, api.js (UMD globals)
-│   └── tests/                 # yt-urls.test.js, cmd.test.js, popup-subtitles.test.js, probe-cookies.test.js
+│   └── tests/                 # yt-urls.test.js, cmd.test.js, popup-subtitles.test.js, probe-cookies.test.js, fragments.test.js, settings-sync.test.js
 ├── tests/
 │   ├── fixtures/              # option-cases.json, ytinfo-single.json, embed-page.html
 │   └── test-install.sh        # offline installer/uninstaller test

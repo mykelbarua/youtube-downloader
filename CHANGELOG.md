@@ -4,6 +4,32 @@ All notable changes to YouTube Downloader (YTD) are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Default download folder is now `~/Downloads/Video`** (previously
+  `~/Downloads`). The helper creates the configured output directory
+  automatically when it is missing — at startup (a warning on stderr, never a
+  crash, if creation fails) and before each job starts; a job whose output
+  directory still cannot be created fails with a clear
+  "cannot create output directory" error instead of a late yt-dlp failure.
+  The web UI placeholders, extension defaults and docs use the new default.
+
+### Fixed
+
+- **The extension popup now follows the helper's Settings.** At startup the
+  popup calls the authenticated `GET /api/settings` (which also proves the
+  token) and merges the helper's Settings over the extension's stored
+  defaults, so a Download directory, quality, fragments, cookie browser or
+  subtitle default changed in the web UI **Settings** applies to
+  popup-started downloads too. A rejected token shows the token-rejected
+  panel; an unreachable helper shows the helper-down panel and keeps using
+  the extension's stored defaults (including for the copied yt-dlp command).
+  The settings call keeps a 3-second request timeout, so a hung helper is
+  still reported as unreachable instead of leaving the popup on "Checking
+  helper…".
+
 ## [0.1.1] - 2026-12-24
 
 ### Added

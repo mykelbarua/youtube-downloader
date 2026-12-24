@@ -59,7 +59,7 @@ class ConfigTest(unittest.TestCase):
             "port": 8756,
             "concurrency": 2,
             "fragments": 4,
-            "output": {"dir": "~/Downloads", "subfolder": "none",
+            "output": {"dir": "~/Downloads/Video", "subfolder": "none",
                        "template": "%(title)s [%(id)s].%(ext)s",
                        "restrict_filenames": False},
             "quality": "best", "codec": "compatible", "container": "mp4",
@@ -86,7 +86,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(loaded["subtitles"], config.DEFAULTS["subtitles"])
         # ...and DEFAULTS is never mutated or aliased by a load.
         loaded["output"]["dir"] = "mutated"
-        self.assertEqual(config.DEFAULTS["output"]["dir"], "~/Downloads")
+        self.assertEqual(config.DEFAULTS["output"]["dir"], "~/Downloads/Video")
 
     def test_ensure_token(self):
         cfg = {}

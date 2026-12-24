@@ -29,7 +29,7 @@
     playlist: { mode: "all", range: "" },
     cookies: { browser: "none" },
     output: {
-      dir: "~/Downloads",
+      dir: "~/Downloads/Video",
       subfolder: "none",
       template: "%(title)s [%(id)s].%(ext)s",
       restrict_filenames: false

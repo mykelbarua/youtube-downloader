@@ -27,7 +27,7 @@ const RICH_OPTIONS = {
   playlist: { mode: "range", range: "3-10" },
   cookies: { browser: "firefox" },
   output: {
-    dir: "~/Downloads",
+    dir: "~/Downloads/Video",
     subfolder: "channel",
     template: "%(title)s.%(ext)s",
     restrict_filenames: true
@@ -68,7 +68,7 @@ test("full assembly order mirrors Python build_command", () => {
       "--merge-output-format 'mkv'",
       "--write-subs --write-auto-subs --convert-subs 'srt' --sub-langs 'en,bn'",
       "--cookies-from-browser 'firefox'",
-      "-P '~/Downloads'",
+      "-P '~/Downloads/Video'",
       "--output '%(channel)s/%(title)s.%(ext)s'",
       "--restrict-filenames --embed-thumbnail --add-metadata",
       "-N '8'",

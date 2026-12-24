@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import os
 import signal
 import sys
 import threading
@@ -32,6 +33,26 @@ _FFMPEG_WARNING = ("ffmpeg not found — merging and subtitle embedding "
                    "will be unavailable")
 _PORT_IN_USE = ("Port {port} already in use — pass --port <other> or "
                 "stop the other instance")
+
+
+def _ensure_output_dir(cfg: dict) -> None:
+    """Create the configured output directory if it is missing.
+
+    The default (``~/Downloads/Video``) is often absent on a fresh setup.
+    A failure must not stop the daemon: warn on stderr and continue, since
+    the job runner retries the creation per job and fails that job with a
+    clear message if the directory still cannot be made.
+    """
+    output = cfg.get("output")
+    raw = output.get("dir") if isinstance(output, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        return
+    path = os.path.expanduser(raw)
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError as exc:
+        print(f"warning: could not create output directory {path}: {exc}",
+              file=sys.stderr)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -65,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = load_config(config_path)
     ensure_token(cfg, config_path)
+    _ensure_output_dir(cfg)
     port = args.port if args.port is not None else cfg["port"]
 
     try:

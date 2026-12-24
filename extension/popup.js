@@ -17,7 +17,9 @@
 
   // Mirrors helper/ytd_helper/config.py DEFAULTS (minus port/concurrency/
   // token) and the option-model schema. `defaults` saved by the options page
-  // is merged over this so a partial save still yields valid job options.
+  // is merged over this so a partial save still yields valid job options;
+  // when the helper is reachable its Settings (GET /api/settings) are then
+  // overlaid so the web UI Settings win (see mergeHelperSettings).
   var DEFAULT_OPTIONS = {
     quality: "best",
     codec: "compatible",
@@ -32,7 +34,7 @@
     playlist: { mode: "all", range: "" },
     cookies: { browser: "none" },
     output: {
-      dir: "~/Downloads",
+      dir: "~/Downloads/Video",
       subfolder: "none",
       template: "%(title)s [%(id)s].%(ext)s",
       restrict_filenames: false
@@ -40,15 +42,18 @@
     postprocess: { embed_thumbnail: true, add_metadata: true }
   };
 
-  // Parallel fragments (yt-dlp -N): integer 1..16, default 4; 1 disables
-  // parallelism. Anything invalid in storage falls back to 4.
-  function validFragments(value) {
+  // A parallel-fragments value: integer 1..16 (1 disables parallelism).
+  function isFragments(value) {
     return typeof value === "number" &&
       Number.isInteger(value) &&
       value >= 1 &&
-      value <= 16
-      ? value
-      : DEFAULT_OPTIONS.fragments;
+      value <= 16;
+  }
+
+  // Parallel fragments (yt-dlp -N): integer 1..16, default 4; 1 disables
+  // parallelism. Anything invalid in storage falls back to 4.
+  function validFragments(value) {
+    return isFragments(value) ? value : DEFAULT_OPTIONS.fragments;
   }
 
   var PANEL_IDS = [
@@ -130,6 +135,87 @@
     merged.subtitles.langs = Array.isArray(merged.subtitles.langs)
       ? merged.subtitles.langs.slice()
       : [];
+    return merged;
+  }
+
+  // -- helper settings sync ------------------------------------------------
+
+  function isSettingsText(value) {
+    return typeof value === "string" && value.trim() !== "";
+  }
+
+  function isSettingsString(value) {
+    return typeof value === "string";
+  }
+
+  function isSettingsBool(value) {
+    return typeof value === "boolean";
+  }
+
+  function isSettingsLangs(value) {
+    return Array.isArray(value) && value.every(function (lang) {
+      return typeof lang === "string";
+    });
+  }
+
+  // Overlay only the keys whose source value passes its type check; missing
+  // or wrong-typed fields leave the target's existing value untouched.
+  function overlaySettings(target, source, checks) {
+    if (!source || typeof source !== "object" || Array.isArray(source)) {
+      return target;
+    }
+    Object.keys(checks).forEach(function (key) {
+      if (
+        Object.prototype.hasOwnProperty.call(source, key) &&
+        checks[key](source[key])
+      ) {
+        target[key] = source[key];
+      }
+    });
+    return target;
+  }
+
+  // Merge the helper's Settings (GET /api/settings) over the extension's
+  // stored defaults. The web UI Settings are the source of truth when the
+  // helper is reachable: a Download directory, quality or cookie browser
+  // changed there must apply to popup started downloads too. Only valid
+  // typed fields are overlaid; anything missing or malformed keeps the
+  // stored/default value. Returns a fresh object (no aliasing).
+  function mergeHelperSettings(defaults, cfg) {
+    var merged = mergeDefaults(defaults);
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
+      return merged;
+    }
+    overlaySettings(merged, cfg, {
+      quality: isSettingsText,
+      codec: isSettingsText,
+      container: isSettingsText,
+      fragments: isFragments
+    });
+    overlaySettings(merged.subtitles, cfg.subtitles, {
+      langs: isSettingsLangs,
+      auto: isSettingsBool,
+      mode: isSettingsText,
+      sidecar_format: isSettingsText
+    });
+    overlaySettings(merged.playlist, cfg.playlist, {
+      mode: isSettingsText,
+      range: isSettingsString
+    });
+    overlaySettings(merged.cookies, cfg.cookies, {
+      browser: isSettingsText
+    });
+    overlaySettings(merged.output, cfg.output, {
+      dir: isSettingsText,
+      subfolder: isSettingsText,
+      template: isSettingsString,
+      restrict_filenames: isSettingsBool
+    });
+    overlaySettings(merged.postprocess, cfg.postprocess, {
+      embed_thumbnail: isSettingsBool,
+      add_metadata: isSettingsBool
+    });
+    merged.subtitles.langs = merged.subtitles.langs.slice();
     return merged;
   }
 
@@ -292,17 +378,26 @@
     showPanel("token-rejected");
   }
 
-  // -- health check and detection ------------------------------------------
+  // -- startup check and detection -----------------------------------------
 
+  // GET /api/settings proves the helper is reachable and the token valid in
+  // one authenticated call, and yields the Settings the web UI edits, so the
+  // popup's defaults follow them (mergeHelperSettings). A rejected token or
+  // an unreachable helper shows the same panels as before.
   function checkHealth() {
     setStatus("Checking helper…");
-    state.api.health().then(function (result) {
-      if (!result.ok || (result.data && result.data.ok === false)) {
-        showHelperDown();
+    state.api.settings().then(function (result) {
+      if (result.ok && result.data) {
+        state.defaults = mergeHelperSettings(state.defaults, result.data);
+        setStatus("");
+        detectVideo();
         return;
       }
-      setStatus("");
-      detectVideo();
+      if (result.code === "bad_token") {
+        showTokenRejected();
+        return;
+      }
+      showHelperDown();
     });
   }
 

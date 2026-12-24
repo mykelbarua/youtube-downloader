@@ -20,7 +20,7 @@ VALID_OPTIONS = {
                   "sidecar_format": "srt"},
     "playlist": {"mode": "all", "range": ""},
     "cookies": {"browser": "none"},
-    "output": {"dir": "~/Downloads", "subfolder": "none",
+    "output": {"dir": "~/Downloads/Video", "subfolder": "none",
                "template": "%(title)s [%(id)s].%(ext)s",
                "restrict_filenames": False},
     "postprocess": {"embed_thumbnail": True, "add_metadata": True},

@@ -24,7 +24,7 @@ DEFAULTS = {
     "port": 8756,
     "concurrency": 2,
     "fragments": 4,
-    "output": {"dir": "~/Downloads", "subfolder": "none",
+    "output": {"dir": "~/Downloads/Video", "subfolder": "none",
                "template": "%(title)s [%(id)s].%(ext)s", "restrict_filenames": False},
     "quality": "best", "codec": "compatible", "container": "mp4",
     "subtitles": {"langs": [], "auto": False, "mode": "none", "sidecar_format": "srt"},

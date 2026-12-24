@@ -40,7 +40,7 @@ const STORED_DEFAULTS = {
   playlist: { mode: "all", range: "" },
   cookies: { browser: "none" },
   output: {
-    dir: "~/Downloads",
+    dir: "~/Downloads/Video",
     subfolder: "none",
     template: "%(title)s [%(id)s].%(ext)s",
     restrict_filenames: false
@@ -131,7 +131,7 @@ async function collectFromPopup(defaults) {
   const document = makeDocument();
   let captured = null;
   const api = {
-    health: () => Promise.resolve({ ok: true, data: { ok: true } }),
+    settings: () => Promise.resolve({ ok: true, data: defaults || {} }),
     probe: () => Promise.resolve({ ok: true, data: PROBE }),
     addJob: (url, options) => {
       captured = { url, options };

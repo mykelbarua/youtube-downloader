@@ -34,7 +34,7 @@ const STORED_DEFAULTS = {
   playlist: { mode: "all", range: "" },
   cookies: { browser: "chrome" },
   output: {
-    dir: "~/Downloads",
+    dir: "~/Downloads/Video",
     subfolder: "none",
     template: "%(title)s [%(id)s].%(ext)s",
     restrict_filenames: false
@@ -175,7 +175,7 @@ async function runPopup({ storedDefaults, tabUrl }) {
   const document = makeDocument();
   const probeCalls = [];
   const api = {
-    health: () => Promise.resolve({ ok: true, data: { ok: true } }),
+    settings: () => Promise.resolve({ ok: true, data: storedDefaults || {} }),
     probe: function () {
       probeCalls.push(Array.prototype.slice.call(arguments));
       return Promise.resolve({ ok: true, data: PROBE });

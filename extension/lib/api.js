@@ -19,6 +19,8 @@
   "use strict";
 
   var DEFAULT_BASE = "http://127.0.0.1:8756";
+  // Bound the liveness/connection calls so a hung helper surfaces as
+  // "unreachable" instead of leaving the popup stuck on "Checking helper…".
   var HEALTH_TIMEOUT_MS = 3000;
 
   function normalizeBase(value) {
@@ -136,7 +138,9 @@
     }
 
     function settings() {
-      return request("GET", "/api/settings");
+      return request("GET", "/api/settings", {
+        timeoutMs: HEALTH_TIMEOUT_MS
+      });
     }
 
     function probe(url, cookies) {

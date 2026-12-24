@@ -29,7 +29,7 @@ const STORED_DEFAULTS = {
   playlist: { mode: "all", range: "" },
   cookies: { browser: "none" },
   output: {
-    dir: "~/Downloads",
+    dir: "~/Downloads/Video",
     subfolder: "none",
     template: "%(title)s [%(id)s].%(ext)s",
     restrict_filenames: false
@@ -137,7 +137,7 @@ async function collectFromPopup({ defaults, probe, setForm }) {
   const document = makeDocument();
   let captured = null;
   const api = {
-    health: () => Promise.resolve({ ok: true, data: { ok: true } }),
+    settings: () => Promise.resolve({ ok: true, data: defaults || {} }),
     probe: () => Promise.resolve({ ok: true, data: probe }),
     addJob: (url, options) => {
       captured = { url, options };
@@ -197,7 +197,7 @@ test("popup: no subtitle langs and auto off coerces stored mode to none", async 
     mode: "none",
     sidecar_format: "srt"
   });
-  assert.equal(options.output.dir, "~/Downloads");
+  assert.equal(options.output.dir, "~/Downloads/Video");
   assert.equal(options.quality, "best");
 });
 

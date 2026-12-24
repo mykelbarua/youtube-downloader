@@ -36,16 +36,20 @@ def _write_executable(path: Path) -> None:
     path.chmod(0o755)
 
 
-def _cli_env(path_value=None):
+def _cli_env(path_value=None, home=None):
     """Environment for ``python3 -m ytd_helper``: PYTHONPATH=helper/.
 
     *path_value*, when given, replaces PATH (used to control which
-    binaries -- yt-dlp/ffmpeg -- resolution can find).
+    binaries -- yt-dlp/ffmpeg -- resolution can find). *home*, when
+    given, replaces HOME so ``~`` expansion (the output directory
+    created at startup) stays inside the test's temp dir.
     """
     env = os.environ.copy()
     env["PYTHONPATH"] = str(HELPER_DIR)
     if path_value is not None:
         env["PATH"] = path_value
+    if home is not None:
+        env["HOME"] = str(home)
     return env
 
 
@@ -102,7 +106,7 @@ class CliSubprocessTest(unittest.TestCase):
              "--data-dir", str(self.data_dir),
              "--port", str(port)],
             capture_output=True, text=True,
-            env=_cli_env(str(bin_dir)), timeout=30,
+            env=_cli_env(str(bin_dir), home=self.root), timeout=30,
         )
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertIn("already in use", proc.stderr)
@@ -112,6 +116,39 @@ class CliSubprocessTest(unittest.TestCase):
             proc.stderr,
         )
 
+    def test_startup_creates_configured_output_dir(self):
+        # The startup path expands and creates a missing configured output
+        # directory before it even tries to bind the port. A port already
+        # in use makes the CLI exit 2 after that step, so the directory
+        # must exist even though the daemon never served.
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        _write_executable(bin_dir / "yt-dlp")  # resolution succeeds
+        out_dir = self.root / "Downloads" / "Video" / "nested"
+        self.assertFalse(out_dir.exists())
+        self.config_path.parent.mkdir(parents=True)
+        self.config_path.write_text(
+            json.dumps({"port": 9123,
+                        "output": {"dir": str(out_dir)}}),
+            encoding="utf-8")
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(sock.close)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        port = sock.getsockname()[1]
+        proc = subprocess.run(
+            [sys.executable, "-m", "ytd_helper",
+             "--config", str(self.config_path),
+             "--data-dir", str(self.data_dir),
+             "--port", str(port)],
+            capture_output=True, text=True,
+            env=_cli_env(str(bin_dir), home=self.root), timeout=30,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("already in use", proc.stderr)
+        self.assertTrue(out_dir.is_dir(),
+                        "startup did not create the configured output dir")
+
     def test_missing_ytdlp_exit2(self):
         empty_bin = self.root / "emptybin"
         empty_bin.mkdir()
@@ -120,7 +157,7 @@ class CliSubprocessTest(unittest.TestCase):
              "--config", str(self.config_path),
              "--data-dir", str(self.data_dir)],
             capture_output=True, text=True,
-            env=_cli_env(str(empty_bin)), timeout=30,
+            env=_cli_env(str(empty_bin), home=self.root), timeout=30,
         )
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertIn("install.sh", proc.stderr)
@@ -162,6 +199,7 @@ class CliWiringTest(unittest.TestCase):
                                          return_value=self.fake_runner)
         self.signal_mock = mock.MagicMock(name="signal")
         self.open_mock = mock.MagicMock(name="webbrowser.open")
+        self.ensure_dir_mock = mock.MagicMock(name="_ensure_output_dir")
         patches = [
             mock.patch.object(cli, "resolve_ytdlp",
                               return_value="/fake/bin/yt-dlp"),
@@ -173,6 +211,7 @@ class CliWiringTest(unittest.TestCase):
             mock.patch.object(cli, "create_server", self.create_mock),
             mock.patch.object(cli.signal, "signal", self.signal_mock),
             mock.patch.object(cli.webbrowser, "open", self.open_mock),
+            mock.patch.object(cli, "_ensure_output_dir", self.ensure_dir_mock),
         ]
         for patcher in patches:
             patcher.start()
@@ -213,6 +252,11 @@ class CliWiringTest(unittest.TestCase):
         self.assertEqual(args[0], "127.0.0.1")
         self.assertEqual(args[1], 9123)  # --port omitted -> cfg["port"]
         self.assertEqual(args[2]["token"], saved["token"])
+        # Startup ensures the configured output directory exists, using the
+        # same loaded/merged config the server receives.
+        self.ensure_dir_mock.assert_called_once()
+        self.assertIs(self.ensure_dir_mock.call_args.args[0], args[2])
+        self.assertEqual(args[2]["output"]["dir"], "~/Downloads/Video")
         self.assertIs(args[3], self.fake_store)
         self.assertIs(args[4], self.fake_runner)
         self.assertEqual(Path(args[6]), WEB_DIR)
@@ -341,6 +385,53 @@ class CliWiringTest(unittest.TestCase):
         self.assertEqual(stderr.getvalue().strip(), message)
         self.create_mock.assert_not_called()
         self.fake_runner.start.assert_not_called()
+
+
+class EnsureOutputDirTest(unittest.TestCase):
+    """Behavior of cli._ensure_output_dir: makedirs with a warning fallback."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_creates_missing_nested_directory(self):
+        out_dir = self.root / "Downloads" / "Video" / "nested"
+        self.assertFalse(out_dir.exists())
+        cli._ensure_output_dir({"output": {"dir": str(out_dir)}})
+        self.assertTrue(out_dir.is_dir())
+
+    def test_existing_directory_and_contents_survive(self):
+        out_dir = self.root / "exists"
+        out_dir.mkdir()
+        keep = out_dir / "keep.txt"
+        keep.write_text("keep", encoding="utf-8")
+        cli._ensure_output_dir({"output": {"dir": str(out_dir)}})
+        self.assertTrue(out_dir.is_dir())
+        self.assertEqual(keep.read_text(encoding="utf-8"), "keep")
+
+    def test_expands_tilde_before_creating(self):
+        fake_home = self.root / "home"
+        with mock.patch.dict(os.environ, {"HOME": str(fake_home)}):
+            cli._ensure_output_dir({"output": {"dir": "~/Downloads/Video"}})
+        self.assertTrue((fake_home / "Downloads" / "Video").is_dir())
+
+    def test_failure_warns_on_stderr_and_does_not_raise(self):
+        blocker = self.root / "blocker"
+        blocker.write_text("not a directory", encoding="utf-8")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            cli._ensure_output_dir({"output": {"dir": str(blocker / "out")}})
+        self.assertIn("could not create output directory", stderr.getvalue())
+
+    def test_missing_or_empty_dir_is_a_noop(self):
+        for cfg in ({}, {"output": {}}, {"output": {"dir": "   "}},
+                    {"output": "not-a-dict"}):
+            with self.subTest(cfg=cfg):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    cli._ensure_output_dir(cfg)
+                self.assertEqual(stderr.getvalue(), "")
 
 
 if __name__ == "__main__":

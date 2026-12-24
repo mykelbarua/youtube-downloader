@@ -251,6 +251,19 @@ class JobRunner:
         except ProbingError as exc:
             self._fail(job_id, str(exc))
             return
+        # The configured output root may not exist yet (fresh default,
+        # job-specific directory, unmounted drive that came back): create
+        # it up front. A cancelled job stays cancelled — _fail() only
+        # writes while the job is still active.
+        output = (job.get("options") or {}).get("output") or {}
+        raw_dir = output.get("dir") if isinstance(output, dict) else None
+        if isinstance(raw_dir, str) and raw_dir.strip():
+            try:
+                os.makedirs(os.path.expanduser(raw_dir), exist_ok=True)
+            except OSError as exc:
+                self._fail(job_id,
+                           f"cannot create output directory: {exc}")
+                return
         # --print implies --quiet in yt-dlp, which suppresses the
         # [download]/[Merger]/... lines the runner parses; --no-quiet
         # after it re-enables them. (The -J probe stays untouched.)

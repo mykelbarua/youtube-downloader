@@ -56,7 +56,8 @@ Setup notes
 5. Confirm the **Queued** panel shows a job id; click **Open queue**. The job
    appears in the web UI Queue tab and finishes as `done` in History.
 6. Open the downloaded file from your output directory
-   (default `~/Downloads`). Confirm it plays with sound and is 720p or lower.
+   (default `~/Downloads/Video`; created automatically if missing). Confirm it
+   plays with sound and is 720p or lower.
    Optional check:
    `ffprobe -v error -show_entries stream=codec_type,height -of csv=p=0 "<file>"`
    should list a video stream with `height<=720` and an audio stream; when
@@ -157,11 +158,19 @@ restarting the helper restores normal behaviour.
 5. Negative check: stop the helper → **Test connection** — expect a
    connection-failure message (not a crash). Restart the helper.
 6. With the correct URL/token, set a default (e.g. Quality: 720p), click
-   **Save**, close and reopen the popup — the options form should be
-   pre-filled from those defaults.
+   **Save**, close and reopen the popup while the helper is reachable — the
+   popup pre-fills from the helper's **Settings** (the web UI), so change
+   **Settings → Quality** to 720p too to see it; the extension Options
+   defaults are the fallback used when the helper is unreachable.
+7. Sync check: in the web UI **Settings**, set **Download directory** to a
+   custom folder (e.g. `~/Downloads/ClipTest`) → **Save**, then reopen the
+   popup on a video page — the popup's **Advanced → Output directory** should
+   show that folder, and a popup-started download should land in it. Set it
+   back to `~/Downloads/Video` afterwards.
 
 Expected: Test connection distinguishes success, bad token and helper-down;
-Save persists defaults used to pre-fill the popup.
+the popup follows the helper's Settings, with the extension Options defaults
+kept as the offline fallback.
 
 - [ ] Flow 5 passes
 

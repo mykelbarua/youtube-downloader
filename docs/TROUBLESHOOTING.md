@@ -113,15 +113,15 @@ things usually help:
 
 - **Use cookies from a logged-in browser.** In the web UI set **Settings →
   Cookie browser → Firefox** — the Add tab probes with that saved cookie
-  browser. In the extension, pick the cookie browser in the popup's
-  **Advanced → Cookies from browser** before queuing; the popup's initial
-  probe uses the extension's stored default cookie browser (there is no
-  cookie picker on the Options page, so via the UI it is normally `none`) —
-  if the popup probe itself is bot-challenged, set Settings → Cookie browser
-  in the web UI and add the video there, or probe via the API (below). This
-  passes yt-dlp `--cookies-from-browser firefox` (or `chrome`, etc.) to both
-  the probe (`yt-dlp -J`) and the download; a queued job's probe always uses
-  that job's `cookies.browser` option.
+  browser and the extension popup syncs the helper's Settings on open, so its
+  initial probe uses it too. In the extension, you can also pick the cookie
+  browser in the popup's **Advanced → Cookies from browser** before queuing;
+  the stored default is only the fallback when the helper is unreachable.
+  If the popup probe itself is bot-challenged, add the video in the web UI or
+  probe via the API (below). This passes yt-dlp `--cookies-from-browser
+  firefox` (or `chrome`, etc.) to both the probe (`yt-dlp -J`) and the
+  download; a queued job's probe always uses that job's `cookies.browser`
+  option.
 - **Run the command by hand** with the same flag to confirm the diagnosis:
 
   ```bash
@@ -257,8 +257,15 @@ that file is deleted, so re-copy after recreating your config.
 
 Set the destination in the web UI: **Settings → Download directory** (e.g.
 `/run/media/mykel/New Volume1/Downloads`, or a `~/...` path) → **Save**. The
-directory is created if it does not exist. You can also set it per job in
-**Add → Advanced → Output directory**.
+directory is created if it does not exist — and the configured directory (or
+the default `~/Downloads/Video`) is also created automatically at helper
+startup and before each job starts, so a fresh setup works without creating
+it by hand. You can also set it per job in **Add → Advanced → Output
+directory**, and the extension popup reads the saved Settings on open, so a
+Download directory changed here is used for popup-started downloads too. A
+job whose output directory cannot be created fails with
+`cannot create output directory: …` (at startup the helper only prints a
+warning and keeps running).
 
 The configured output directory is the allowed destination root for
 downloads: the helper does not restrict it to your home directory, so

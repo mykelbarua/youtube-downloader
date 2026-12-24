@@ -227,6 +227,32 @@ class JobRunnerTest(unittest.TestCase):
         self.assertEqual(job["duration"], 19)
         self.assertEqual(job["error"], "")
 
+    def test_job_creates_missing_nested_output_dir(self):
+        # A job whose output.dir does not exist yet must succeed and leave
+        # the directory behind (the runner creates it before spawning yt-dlp).
+        out_dir = self.root / "missing" / "nested" / "out"
+        self.assertFalse(out_dir.exists())
+        self.runner.start()
+        job_id = self.runner.submit(URL, valid_options(out_dir))
+        job = self._wait_terminal(job_id)
+        self.assertEqual(job["status"], "done", msg=job)
+        self.assertTrue(out_dir.is_dir(), "job output dir was not created")
+
+    def test_job_fails_when_output_dir_cannot_be_created(self):
+        # A regular file where the output dir's parent should be makes
+        # makedirs impossible: the job must become an error with a clear
+        # message and yt-dlp must never be spawned for the download.
+        blocker = self.root / "blocker"
+        blocker.write_text("not a directory", encoding="utf-8")
+        out_dir = blocker / "out"
+        self.runner.start()
+        job_id = self.runner.submit(URL, valid_options(out_dir))
+        job = self._wait_terminal(job_id)
+        self.assertEqual(job["status"], "error", msg=job)
+        self.assertIn("cannot create output directory", job["error"])
+        self.assertFalse((self.fake.ctrl / "download-args").exists(),
+                         "yt-dlp must not run when the output dir is missing")
+
     def test_progress_parsed_from_stdout(self):
         # D1 regression: real yt-dlp writes [download] NN% to stdout; the
         # snapshot must show progress > 0 while the job is still active.
