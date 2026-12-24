@@ -77,8 +77,14 @@ def main(argv: list[str] | None = None) -> int:
         print(_FFMPEG_WARNING, file=sys.stderr)
 
     store = Store(data_dir / "history.sqlite")
-    runner = JobRunner(store, ytdlp, ffmpeg, concurrency=cfg["concurrency"])
-    probe_fn = lambda url: probe_url(url, ytdlp)
+    # One probe TTL cache shared by the HTTP probe route and JobRunner:
+    # both key on (url, cookie browser), so a job reuses an Add-tab probe.
+    probe_cache: dict = {}
+    runner = JobRunner(store, ytdlp, ffmpeg, concurrency=cfg["concurrency"],
+                       probe_cache=probe_cache)
+
+    def probe_fn(url, cookies=None):
+        return probe_url(url, ytdlp, cache=probe_cache, cookies=cookies)
 
     try:
         server = create_server(_HOST, port, cfg, store, runner, probe_fn,

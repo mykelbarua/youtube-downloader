@@ -147,6 +147,54 @@ class ValidateOptionsTest(unittest.TestCase):
                               join_errors(errors))
         self.assertEqual(ytdlp.validate_options(make_options()), [])
 
+    def test_output_dir_must_be_a_valid_path(self):
+        opts = make_options()
+        opts["output"]["dir"] = "/tmp/bad\x00dir"
+        errors = ytdlp.validate_options(opts)
+        self.assertIn("output.dir is not a valid path", join_errors(errors))
+
+    def test_output_subfolder_must_be_known(self):
+        opts = make_options()
+        opts["output"]["subfolder"] = "bogus"
+        errors = ytdlp.validate_options(opts)
+        self.assertIn("output.subfolder must be one of none, channel, playlist",
+                      join_errors(errors))
+        for subfolder in ("none", "channel", "playlist"):
+            with self.subTest(subfolder=subfolder):
+                opts["output"]["subfolder"] = subfolder
+                self.assertEqual(ytdlp.validate_options(opts), [])
+        # Options that omit subfolder/template entirely stay valid (the
+        # job tests and older callers only send {"dir": ...}).
+        self.assertEqual(
+            ytdlp.validate_options(make_options(output={"dir": "/tmp/out"})),
+            [])
+
+    def test_output_template_rejects_traversal_and_absolute(self):
+        for bad in ("../x/%(title)s.%(ext)s", "a/../../b/%(title)s.%(ext)s",
+                    "..", "/etc/x", "/tmp/%(title)s.%(ext)s"):
+            with self.subTest(template=bad):
+                opts = make_options()
+                opts["output"]["template"] = bad
+                self.assertTrue(ytdlp.validate_options(opts),
+                                f"template accepted: {bad}")
+        opts = make_options()
+        opts["output"]["template"] = "../%(title)s.%(ext)s"
+        self.assertIn("output.template must not contain '..' path segments",
+                      join_errors(ytdlp.validate_options(opts)))
+        opts["output"]["template"] = "/etc/%(title)s.%(ext)s"
+        self.assertIn("output.template must not be an absolute path",
+                      join_errors(ytdlp.validate_options(opts)))
+
+    def test_output_template_benign_still_valid(self):
+        for good in ("%(title)s [%(id)s].%(ext)s",
+                     "%(uploader)s-%(title)s.%(ext)s",
+                     "sub/%(title)s.%(ext)s",
+                     "title..dots.%(ext)s"):
+            with self.subTest(template=good):
+                opts = make_options()
+                opts["output"]["template"] = good
+                self.assertEqual(ytdlp.validate_options(opts), [])
+
     def test_postprocess_flags_must_be_bools(self):
         opts = make_options()
         opts["postprocess"]["embed_thumbnail"] = "yes"

@@ -3,10 +3,11 @@
 extract_fields() is a pure projection of a yt-dlp -J info dict onto the
 flat shape the web UI consumes (title/duration/channel/thumbnail,
 playlist flags, video qualities, audio-only formats, subtitle languages).
-probe_url() runs the binary for a URL, memoizes the result in an
-optional cache keyed by normalize_url(url) for a TTL, and raises
-ProbingError on any failure (non-zero exit, unparseable output, timeout,
-or a binary that cannot be run).
+probe_url() runs the binary for a URL (optionally with
+``--cookies-from-browser``), memoizes the result in an optional cache
+keyed by (normalize_url(url), effective cookie browser) for a TTL, and
+raises ProbingError on any failure (non-zero exit, unparseable output,
+timeout, or a binary that cannot be run).
 """
 
 from __future__ import annotations
@@ -110,25 +111,49 @@ def extract_fields(info: dict) -> dict:
     }
 
 
+def _effective_cookie_browser(cookies) -> str | None:
+    """The cookie browser actually passed to yt-dlp, or None.
+
+    ``None``, ``""`` and the config enum value ``"none"`` all mean
+    "probe without cookies".
+    """
+    if cookies is None:
+        return None
+    browser = str(cookies)
+    if browser in ("", "none"):
+        return None
+    return browser
+
+
 def probe_url(url: str, ytdlp: str, cache: dict | None = None,
-              ttl: float = 600.0) -> dict:
+              ttl: float = 600.0, cookies: str | None = None) -> dict:
     """Probe *url* with ``yt-dlp -J`` and return its extracted fields.
 
-    The cache key is ``normalize_url(url)``. When *cache* is given and
-    holds an entry younger than *ttl* seconds, that entry is returned
-    without running the binary; otherwise ``[ytdlp, "-J", url]`` runs
-    (stdout captured, 120 s timeout) and the result is stored. A
-    non-zero exit, unparseable or non-object JSON, a timeout, or a
-    binary that cannot be run raises ProbingError.
+    When *cookies* names a browser (anything but None/""/"none"), the
+    probe argv includes ``--cookies-from-browser <browser>`` so
+    age-restricted/members-only videos work exactly like downloads do.
+    The cache key is ``(normalize_url(url), effective_cookie_browser)``:
+    a cached result is only reused for the same effective probe args.
+    When *cache* is given and holds an entry younger than *ttl* seconds,
+    that entry is returned without running the binary; otherwise
+    ``[ytdlp, "-J", (cookie args), url]`` runs (stdout captured, 120 s
+    timeout) and the result is stored. A non-zero exit, unparseable or
+    non-object JSON, a timeout, or a binary that cannot be run raises
+    ProbingError.
     """
-    key = normalize_url(url)
+    browser = _effective_cookie_browser(cookies)
+    key = (normalize_url(url), browser)
     if cache is not None:
         entry = cache.get(key)
         if entry is not None and time.time() - entry["ts"] < ttl:
             return entry["fields"]
+    argv = [ytdlp, "-J"]
+    if browser is not None:
+        argv += ["--cookies-from-browser", browser]
+    argv.append(url)
     try:
         proc = subprocess.run(
-            [ytdlp, "-J", url],
+            argv,
             capture_output=True,
             timeout=_PROBE_TIMEOUT,
         )

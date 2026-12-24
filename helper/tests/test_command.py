@@ -9,6 +9,7 @@ the --print exclusion, --ffmpeg-location handling, and URL
 normalization.
 """
 
+import copy
 import json
 import os
 import tempfile
@@ -62,7 +63,8 @@ class NormalizeUrlTest(unittest.TestCase):
 
     def test_normalize_url(self):
         for host in ("youtube.com", "www.youtube.com", "m.youtube.com",
-                     "youtube-nocookie.com"):
+                     "youtube-nocookie.com", "www.youtube-nocookie.com",
+                     "music.youtube.com"):
             with self.subTest(host=host):
                 url = f"https://{host}/watch?v=dQw4w9WgXcQ"
                 self.assertEqual(ytdlp.normalize_url(url), self.CANON)
@@ -93,6 +95,19 @@ class NormalizeUrlTest(unittest.TestCase):
         self.assertEqual(
             ytdlp.normalize_url(
                 "https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"),
+            self.CANON)
+
+    def test_nocookie_embed_and_music_hosts(self):
+        # The repo's own embed fixture uses www.youtube-nocookie.com; the
+        # extension already accepts it, so the helper must too.
+        self.assertEqual(
+            ytdlp.normalize_url(
+                "https://www.youtube-nocookie.com/embed/TwssnWvBqws?rel=0"),
+            "https://www.youtube.com/watch?v=TwssnWvBqws")
+        self.assertEqual(
+            ytdlp.normalize_url(
+                "https://music.youtube.com/watch?v=dQw4w9WgXcQ"
+                "&feature=share"),
             self.CANON)
 
     def test_playlist_becomes_canonical(self):
@@ -154,6 +169,38 @@ class BuildCommandTest(unittest.TestCase):
         args = ytdlp.build_command(
             URL, {"subtitles": {"mode": "sidecar", "langs": ["en"]}}, YT)
         self.assertEqual(args[args.index("--convert-subs") + 1], "srt")
+
+    def test_rejects_template_escape_and_bad_subfolder(self):
+        for bad in ("../x/%(title)s.%(ext)s", "/etc/x"):
+            opts = copy.deepcopy(RICH_OPTIONS)
+            opts["output"]["template"] = bad
+            with self.subTest(template=bad):
+                with self.assertRaises(ValueError):
+                    ytdlp.build_command(URL, opts, YT)
+        opts = copy.deepcopy(RICH_OPTIONS)
+        opts["output"]["subfolder"] = "bogus"
+        with self.assertRaises(ValueError):
+            ytdlp.build_command(URL, opts, YT)
+
+    def test_rejects_symlinked_subdir_escaping_output_root(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        root = base / "root"
+        outside = base / "outside"
+        root.mkdir()
+        outside.mkdir()
+        (root / "linked").symlink_to(outside, target_is_directory=True)
+        opts = copy.deepcopy(RICH_OPTIONS)
+        opts["output"].update({"dir": str(root), "subfolder": "none",
+                               "template": "linked/%(title)s.%(ext)s"})
+        with self.assertRaises(ValueError):
+            ytdlp.build_command(URL, opts, YT)
+        # A plain subdirectory under the root is accepted unchanged.
+        opts["output"]["template"] = "keep/%(title)s.%(ext)s"
+        args = ytdlp.build_command(URL, opts, YT)
+        self.assertEqual(args[args.index("--output") + 1],
+                         "keep/%(title)s.%(ext)s")
 
 
 class FfmpegLocationTest(unittest.TestCase):

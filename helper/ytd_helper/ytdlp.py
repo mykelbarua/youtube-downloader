@@ -30,6 +30,14 @@ __all__ = [
     "format_selector",
     "build_command",
     "normalize_url",
+    "QUALITIES",
+    "CODECS",
+    "CONTAINERS",
+    "SUBTITLE_MODES",
+    "PLAYLIST_MODES",
+    "COOKIES_BROWSERS",
+    "SUBFOLDERS",
+    "template_error",
 ]
 
 
@@ -80,16 +88,45 @@ _SUBTITLE_MODES = ("none", "sidecar", "embed")
 _PLAYLIST_MODES = ("all", "range", "none")
 _COOKIES_BROWSERS = ("none", "firefox", "chrome", "chromium", "edge",
                      "brave", "opera", "vivaldi", "safari")
+_SUBFOLDERS = ("none", "channel", "playlist")
+# Public spellings for the server's settings validation and tests.
+QUALITIES = _QUALITIES
+CODECS = _CODECS
+CONTAINERS = _CONTAINERS
+SUBTITLE_MODES = _SUBTITLE_MODES
+PLAYLIST_MODES = _PLAYLIST_MODES
+COOKIES_BROWSERS = _COOKIES_BROWSERS
+SUBFOLDERS = _SUBFOLDERS
 _RANGE_RE = re.compile(r"^\d+(-\d+)?$")
 # YouTube hosts accepted by normalize_url, plus the canonical output host.
 _YT_HOSTS = frozenset({
     "youtube.com", "www.youtube.com", "m.youtube.com",
-    "youtube-nocookie.com",
+    "youtube-nocookie.com", "www.youtube-nocookie.com",
+    "music.youtube.com",
 })
 _CANONICAL_HOST = "www.youtube.com"
 # A video id is exactly 11 chars from this alphabet; fullmatch (not match)
 # so a trailing newline cannot sneak past the $.
 _VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
+def template_error(template) -> str | None:
+    """Return an error for an output template, or None when it is safe.
+
+    Output templates are relative to output.dir (the allowed root):
+    an absolute path or a ``..`` path segment would let a job write
+    outside that root, so both are rejected. ``%(...)s`` placeholders
+    are left alone; only the static path structure is inspected.
+    """
+    if not isinstance(template, str):
+        return "output.template must be a string"
+    if "\x00" in template:
+        return "output.template is not a valid path"
+    if template.startswith("/") or os.path.isabs(template):
+        return "output.template must not be an absolute path"
+    if ".." in template.split("/"):
+        return "output.template must not contain '..' path segments"
+    return None
 
 
 def validate_options(options: dict) -> list[str]:
@@ -138,6 +175,27 @@ def validate_options(options: dict) -> list[str]:
     out_dir = (options.get("output") or {}).get("dir")
     if not isinstance(out_dir, str) or not os.path.expanduser(out_dir).strip():
         errors.append("output.dir must not be empty")
+    else:
+        expanded = os.path.expanduser(out_dir)
+        if "\x00" in expanded:
+            errors.append("output.dir is not a valid path")
+        else:
+            try:
+                os.path.realpath(expanded)
+            except (OSError, ValueError):
+                errors.append("output.dir is not a valid path")
+
+    output = options.get("output") or {}
+    subfolder = output.get("subfolder")
+    if subfolder is not None and subfolder not in _SUBFOLDERS:
+        errors.append("output.subfolder must be one of "
+                      + ", ".join(_SUBFOLDERS))
+
+    template = output.get("template")
+    if template is not None:
+        problem = template_error(template)
+        if problem:
+            errors.append(problem)
 
     postprocess = options.get("postprocess") or {}
     for flag in ("embed_thumbnail", "add_metadata"):
@@ -278,15 +336,36 @@ def build_command(url: str, options: dict, ytdlp: str,
     # 7. output directory (always; expanduser so ~ works)
     output = options.get("output") or {}
     out_dir = output.get("dir")
-    args += ["-P", os.path.expanduser(str(out_dir)) if out_dir else ""]
+    expanded_dir = os.path.expanduser(str(out_dir)) if out_dir else ""
+    args += ["-P", expanded_dir]
 
     # 8. output template (always); subfolder prefixes the template
-    template = str(output.get("template") or "")
+    template = output.get("template")
+    if template is None:
+        template = ""
+    problem = template_error(template)
+    if problem:
+        raise ValueError(problem)
     subfolder = output.get("subfolder")
+    if subfolder is not None and subfolder not in _SUBFOLDERS:
+        raise ValueError("output.subfolder must be one of "
+                         + ", ".join(_SUBFOLDERS))
     if subfolder == "channel":
         template = "%(channel)s/" + template
     elif subfolder == "playlist":
         template = "%(playlist_title)s/" + template
+    if expanded_dir:
+        # The configured output dir is the allowed root: every path the
+        # static template resolves to must stay inside its realpath
+        # (catches e.g. a pre-existing symlink in the template's dir).
+        root = os.path.realpath(expanded_dir)
+        try:
+            candidate = os.path.realpath(os.path.join(root, template))
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                f"output.template is not a valid path: {exc}") from exc
+        if os.path.commonpath([root, candidate]) != root:
+            raise ValueError("output.template escapes the output directory")
     args += ["--output", template]
 
     # 9. restrict filenames

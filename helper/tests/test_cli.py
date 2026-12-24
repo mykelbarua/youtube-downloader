@@ -199,9 +199,13 @@ class CliWiringTest(unittest.TestCase):
         self.assertEqual(saved["port"], 9123)
 
         self.store_cls.assert_called_once_with(self.data_dir / "history.sqlite")
-        self.runner_cls.assert_called_once_with(
-            self.fake_store, "/fake/bin/yt-dlp", "/fake/bin/ffmpeg",
-            concurrency=2)
+        runner_args, runner_kwargs = self.runner_cls.call_args
+        self.assertEqual(
+            runner_args,
+            (self.fake_store, "/fake/bin/yt-dlp", "/fake/bin/ffmpeg"))
+        self.assertEqual(runner_kwargs["concurrency"], 2)
+        probe_cache = runner_kwargs["probe_cache"]
+        self.assertIsInstance(probe_cache, dict)
         self.fake_runner.start.assert_called_once_with()
         self.fake_runner.stop.assert_called_once_with()
 
@@ -214,16 +218,35 @@ class CliWiringTest(unittest.TestCase):
         self.assertEqual(Path(args[6]), WEB_DIR)
         self.assertEqual(Path(kwargs["config_path"]), self.config_path)
 
-        # probe_fn delegates to probe_url(url, ytdlp)
+        # probe_fn delegates to probe_url(url, ytdlp) with the shared cache
         probe_fn = args[5]
         probe_fn("https://www.youtube.com/watch?v=jNQXAC9IVRw")
         self.probe_mock.assert_called_once_with(
             "https://www.youtube.com/watch?v=jNQXAC9IVRw",
-            "/fake/bin/yt-dlp")
+            "/fake/bin/yt-dlp", cache=probe_cache, cookies=None)
 
         self.assertEqual(self.fake_server.serve_calls, 1)
         self.assertEqual(self.fake_server.close_calls, 1)
         self.open_mock.assert_not_called()
+
+    def test_probe_fn_shares_cache_with_runner_and_forwards_cookies(self):
+        self.config_path.parent.mkdir(parents=True)
+        self.config_path.write_text(json.dumps({"port": 9123}),
+                                    encoding="utf-8")
+        rc = cli.main(self._args())
+        self.assertEqual(rc, 0)
+        args, _ = self.create_mock.call_args
+        probe_fn = args[5]
+        probe_cache = self.runner_cls.call_args.kwargs["probe_cache"]
+        url = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+        probe_fn(url, cookies="firefox")
+        self.probe_mock.assert_called_once_with(
+            url, "/fake/bin/yt-dlp", cache=probe_cache, cookies="firefox")
+        # The cache object is the same dict for the runner and every
+        # probe_fn call, so server probes and job probes share entries.
+        probe_fn(url)
+        self.assertIs(self.probe_mock.call_args.kwargs["cache"], probe_cache)
+        self.assertEqual(probe_cache, {})
 
     def test_port_flag_overrides_config_and_missing_ffmpeg_warns(self):
         self.config_path.parent.mkdir(parents=True)

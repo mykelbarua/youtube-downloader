@@ -100,15 +100,18 @@ class JobRunner:
     *store* is any object with the Store interface (record_job,
     update_job, get_job, list_jobs); *ytdlp* and *ffmpeg* are binary
     paths (ffmpeg optional); *concurrency* is the number of worker
-    threads (clamped to at least 1).
+    threads (clamped to at least 1). *probe_cache*, when given, is the
+    shared probe TTL cache dict (the daemon passes the same dict the
+    HTTP probe route uses).
     """
 
     def __init__(self, store, ytdlp: str, ffmpeg: str | None = None,
-                 concurrency: int = 2):
+                 concurrency: int = 2, probe_cache: dict | None = None):
         self.store = store
         self.ytdlp = ytdlp
         self.ffmpeg = ffmpeg
         self.concurrency = max(1, int(concurrency))
+        self.probe_cache = probe_cache
         self._queue: queue.Queue = queue.Queue()
         self._workers: list[threading.Thread] = []
         # job_id -> live Popen, for cancel(); guarded by _lock.
@@ -240,8 +243,11 @@ class JobRunner:
             if current is None or current["status"] != "queued":
                 return
             self.store.update_job(job_id, status="probing")
+        cookies = ((job.get("options") or {}).get("cookies") or {}).get(
+            "browser")
         try:
-            fields = probe_url(job["url"], self.ytdlp)
+            fields = probe_url(job["url"], self.ytdlp,
+                               cache=self.probe_cache, cookies=cookies)
         except ProbingError as exc:
             self._fail(job_id, str(exc))
             return

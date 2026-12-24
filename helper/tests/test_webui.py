@@ -95,7 +95,8 @@ class WebUiServerTest(unittest.TestCase):
         cls.store = Store(root / "history.sqlite")
         cls.server = create_server(
             "127.0.0.1", 0, cls.cfg, cls.store, _StubRunner(),
-            lambda url: {}, WEB_DIR, config_path=cls.config_path)
+            lambda url, cookies=None: {}, WEB_DIR,
+            config_path=cls.config_path)
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(
             target=cls.server.serve_forever, kwargs={"poll_interval": 0.05},

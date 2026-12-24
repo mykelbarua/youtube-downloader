@@ -8,9 +8,15 @@ missing or wrong is 401 bad_token. No response ever carries a CORS
 header, so a cross-origin page cannot read responses or pass a
 preflight for the custom header.
 
+Every request's Host header must name a loopback host — 127.0.0.1[:port],
+localhost[:port] or [::1][:port] (case-insensitive) — otherwise it is
+refused with 403 bad_host. This blocks DNS-rebinding pages from reading
+the token injected into GET / and then calling the API.
+
 Errors always have the shape {"error": {"code": ..., "message": ...}}
-with the pinned codes: bad_token, not_found, bad_request, probe_failed,
-oembed_failed, job_not_found, file_missing, payload_too_large, internal.
+with the pinned codes: bad_host, bad_token, not_found, bad_request,
+probe_failed, oembed_failed, job_not_found, file_missing,
+payload_too_large, reveal_failed, internal.
 
 Request bodies are capped at MAX_BODY_BYTES (1 MiB) → 413
 payload_too_large. Request logging is silenced (log_message is a no-op).
@@ -35,7 +41,9 @@ from . import __version__
 from .config import CONFIG_PATH_DEFAULT, DEFAULTS, save_config
 from .jobs import JobSubmitError
 from .probe import ProbingError
-from .ytdlp import normalize_url
+from .ytdlp import (CODECS, CONTAINERS, COOKIES_BROWSERS, PLAYLIST_MODES,
+                    QUALITIES, SUBFOLDERS, SUBTITLE_MODES, normalize_url,
+                    template_error)
 
 __all__ = ["MAX_BODY_BYTES", "YTDHTTPServer", "create_server"]
 
@@ -48,6 +56,11 @@ _OEMBED_TTL = 600.0
 
 # Default page size for a bare GET /api/history (offset defaults to 0).
 _HISTORY_DEFAULT_LIMIT = 50
+
+# Host header allowlist (DNS-rebinding guard): literal loopback names only.
+_HOST_HEADER_RE = re.compile(r"^(?:127\.0\.0\.1|localhost)(?::(\d{1,5}))?$",
+                             re.IGNORECASE)
+_HOST6_HEADER_RE = re.compile(r"^\[::1\](?::(\d{1,5}))?$", re.IGNORECASE)
 
 # (HTTP method, path pattern, Handler method name); first match wins.
 _ROUTES = (
@@ -79,6 +92,45 @@ class _ApiError(Exception):
 
 def _error_payload(code: str, message: str) -> dict:
     return {"error": {"code": code, "message": message}}
+
+
+def _host_header_allowed(value) -> bool:
+    """True if *value* is a loopback Host header (127.0.0.1/localhost/[::1])."""
+    if not isinstance(value, str):
+        return False
+    value = value.strip()
+    match = (_HOST6_HEADER_RE if value.startswith("[")
+             else _HOST_HEADER_RE).fullmatch(value)
+    if match is None:
+        return False
+    port = match.group(1)
+    return port is None or 1 <= int(port) <= 65535
+
+
+def _require_int_in_range(body: dict, key: str, low: int, high: int) -> None:
+    """Validate an optional integer setting in *body* is within [low, high]."""
+    if key not in body:
+        return
+    value = body[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise _ApiError(400, "bad_request", f"{key} must be an integer")
+    if not low <= value <= high:
+        raise _ApiError(400, "bad_request",
+                        f"{key} must be between {low} and {high}")
+
+
+def _require_enum(value, name: str, allowed) -> None:
+    """Reject *value* when it is not one of *allowed*."""
+    if value not in allowed:
+        raise _ApiError(400, "bad_request",
+                        f"{name} must be one of " + ", ".join(allowed))
+
+
+def _require_bool(value, name: str) -> None:
+    """Reject *value* when it is not a JSON boolean (0/1 are not bools)."""
+    if not isinstance(value, bool):
+        raise _ApiError(400, "bad_request",
+                        f"{name} must be true or false")
 
 
 def _deep_merge(target: dict, patch: dict) -> None:
@@ -116,8 +168,12 @@ def _validate_settings(cfg: dict, body) -> dict:
     *body* must be a JSON object whose keys are a subset of DEFAULTS'
     top-level keys (so the token is not writable). Nested dicts are
     deep-merged over *cfg*; output.dir is expanduser'd and created on
-    disk with os.makedirs(exist_ok=True). Raises _ApiError(400,
-    "bad_request", ...) on anything invalid; *cfg* is left untouched.
+    disk with os.makedirs(exist_ok=True). Scalars are type/range
+    checked (port 1..65535, concurrency 1..16, booleans, enum values,
+    list-of-str subtitle langs, safe output templates) so a bad value
+    can never be persisted and crash the next start. Raises
+    _ApiError(400, "bad_request", ...) on anything invalid; *cfg* is
+    left untouched.
     """
     if not isinstance(body, dict):
         raise _ApiError(400, "bad_request",
@@ -130,9 +186,70 @@ def _validate_settings(cfg: dict, body) -> dict:
         if isinstance(DEFAULTS[key], dict) and not isinstance(value, dict):
             raise _ApiError(400, "bad_request",
                             f"{key} must be a JSON object")
+
+    _require_int_in_range(body, "port", 1, 65535)
+    _require_int_in_range(body, "concurrency", 1, 16)
+    if "quality" in body:
+        _require_enum(body["quality"], "quality", QUALITIES)
+    if "codec" in body:
+        _require_enum(body["codec"], "codec", CODECS)
+    if "container" in body:
+        _require_enum(body["container"], "container", CONTAINERS)
+
+    subtitles = body.get("subtitles")
+    if isinstance(subtitles, dict):
+        if "langs" in subtitles:
+            langs = subtitles["langs"]
+            if not isinstance(langs, list) or not all(
+                    isinstance(lang, str) for lang in langs):
+                raise _ApiError(400, "bad_request",
+                                "subtitles.langs must be a list of strings")
+        if "auto" in subtitles:
+            _require_bool(subtitles["auto"], "subtitles.auto")
+        if "mode" in subtitles:
+            _require_enum(subtitles["mode"], "subtitles.mode",
+                          SUBTITLE_MODES)
+        if "sidecar_format" in subtitles:
+            sidecar = subtitles["sidecar_format"]
+            if not isinstance(sidecar, str) or not sidecar:
+                raise _ApiError(400, "bad_request",
+                                "subtitles.sidecar_format must be a "
+                                "non-empty string")
+
+    playlist = body.get("playlist")
+    if isinstance(playlist, dict):
+        if "mode" in playlist:
+            _require_enum(playlist["mode"], "playlist.mode", PLAYLIST_MODES)
+        if "range" in playlist and not isinstance(playlist["range"], str):
+            raise _ApiError(400, "bad_request",
+                            "playlist.range must be a string")
+
+    cookies = body.get("cookies")
+    if isinstance(cookies, dict) and "browser" in cookies:
+        _require_enum(cookies["browser"], "cookies.browser",
+                      COOKIES_BROWSERS)
+
+    postprocess = body.get("postprocess")
+    if isinstance(postprocess, dict):
+        for flag in ("embed_thumbnail", "add_metadata"):
+            if flag in postprocess:
+                _require_bool(postprocess[flag], f"postprocess.{flag}")
+
+    output = body.get("output")
+    if isinstance(output, dict):
+        if "subfolder" in output:
+            _require_enum(output["subfolder"], "output.subfolder",
+                          SUBFOLDERS)
+        if "template" in output:
+            problem = template_error(output["template"])
+            if problem:
+                raise _ApiError(400, "bad_request", problem)
+        if "restrict_filenames" in output:
+            _require_bool(output["restrict_filenames"],
+                          "output.restrict_filenames")
+
     merged = copy.deepcopy(cfg)
     _deep_merge(merged, body)
-    output = body.get("output")
     if isinstance(output, dict) and "dir" in output:
         raw_dir = output["dir"]
         if not isinstance(raw_dir, str) or not raw_dir:
@@ -207,6 +324,11 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch("PUT")
 
     def _dispatch(self, method: str) -> None:
+        if not _host_header_allowed(self.headers.get("Host")):
+            self._send_json(403, _error_payload(
+                "bad_host",
+                "Host header must be 127.0.0.1, localhost or [::1]"))
+            return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
@@ -316,8 +438,13 @@ class Handler(BaseHTTPRequestHandler):
             canonical = normalize_url(url)
         except ValueError as exc:
             raise _ApiError(400, "bad_request", str(exc)) from exc
+        cookies = _query_value(query, "cookies") or None
+        if cookies is not None and cookies not in COOKIES_BROWSERS:
+            raise _ApiError(400, "bad_request",
+                            "cookies must be one of "
+                            + ", ".join(COOKIES_BROWSERS))
         try:
-            fields = self.server.probe_fn(canonical)
+            fields = self.server.probe_fn(canonical, cookies=cookies)
         except ValueError as exc:
             raise _ApiError(400, "bad_request", str(exc)) from exc
         except ProbingError as exc:
@@ -415,7 +542,21 @@ class Handler(BaseHTTPRequestHandler):
         if path is None:
             raise _ApiError(409, "file_missing",
                             "downloaded file is no longer on disk")
-        subprocess.run(["xdg-open", path])
+        try:
+            proc = subprocess.run(["xdg-open", path], timeout=10)
+        except FileNotFoundError as exc:
+            raise _ApiError(500, "reveal_failed",
+                            "xdg-open is not installed") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise _ApiError(500, "reveal_failed",
+                            "xdg-open timed out") from exc
+        except OSError as exc:
+            raise _ApiError(500, "reveal_failed",
+                            f"could not run xdg-open: {exc}") from exc
+        if proc.returncode != 0:
+            raise _ApiError(
+                500, "reveal_failed",
+                f"xdg-open exited with code {proc.returncode}")
         self._send_json(200, {"ok": True})
 
     def _get_index(self, match, query) -> None:
@@ -437,8 +578,10 @@ def create_server(host: str, port: int, cfg: dict, store, runner, probe_fn,
                   oembed_fetch=None) -> ThreadingHTTPServer:
     """Build a ThreadingHTTPServer serving the API + web UI (not started).
 
-    *probe_fn(url)* returns the probe fields dict and may raise
-    ProbingError (→ 422 probe_failed) or ValueError (→ 400 bad_request).
+    *probe_fn(url, cookies=None)* returns the probe fields dict and may
+    raise ProbingError (→ 422 probe_failed) or ValueError (→ 400
+    bad_request); *cookies* is the validated browser selector from
+    ``GET /api/probe?...&cookies=`` (None when absent).
     *runner* needs submit(url, options) / snapshot() / cancel(id).
     *config_path* is where PUT /api/settings persists *cfg* (defaults to
     config.CONFIG_PATH_DEFAULT); *oembed_fetch(canonical_url)* overrides

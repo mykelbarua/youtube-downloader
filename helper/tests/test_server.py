@@ -8,9 +8,12 @@ config lives in a temp dir so the real ~/.config/ytd-helper is never
 touched.
 """
 
+import http.client
 import json
 import os
+import shlex
 import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -24,7 +27,7 @@ from unittest import mock
 from ytd_helper import __version__, config
 from ytd_helper import server as server_module
 from ytd_helper.jobs import JobSubmitError
-from ytd_helper.probe import ProbingError
+from ytd_helper.probe import ProbingError, probe_url
 from ytd_helper.server import MAX_BODY_BYTES, create_server
 from ytd_helper.store import Store
 
@@ -35,6 +38,10 @@ FAIL_PROBE_URL = "https://www.youtube.com/watch?v=FAILPROBE00"
 BAD_VALUE_URL = "https://www.youtube.com/watch?v=BADPROBE000"
 OEMBED_FAIL_URL = "https://www.youtube.com/watch?v=OEMBEDFAIL1"
 OEMBED_TTL_URL = "https://www.youtube.com/watch?v=OEMBEDTTL01"
+
+# Repo root is two levels up from helper/tests/test_server.py.
+FIXTURE = (Path(__file__).resolve().parents[2]
+           / "tests" / "fixtures" / "ytinfo-single.json")
 
 PROBE_FIELDS = {
     "title": "Me at the zoo",
@@ -50,11 +57,13 @@ PROBE_FIELDS = {
 }
 
 PROBE_CALLS = []
+PROBE_COOKIES = []
 
 
-def stub_probe(url):
+def stub_probe(url, cookies=None):
     """probe_fn stand-in: canned fields plus two failure knobs."""
     PROBE_CALLS.append(url)
+    PROBE_COOKIES.append(cookies)
     if url == "not a url":
         raise ValueError("not a YouTube URL")
     if url == BAD_VALUE_URL:
@@ -62,6 +71,28 @@ def stub_probe(url):
     if url == FAIL_PROBE_URL:
         raise ProbingError("yt-dlp -J exited 1 for " + url)
     return dict(PROBE_FIELDS)
+
+
+def write_probe_fake(directory: Path) -> Path:
+    """Write a fake yt-dlp that counts calls then cats the -J fixture."""
+    directory.mkdir(parents=True, exist_ok=True)
+    counter = directory / "calls"
+    script = directory / "fake-ytdlp"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo call >> " + shlex.quote(str(counter)) + "\n"
+        "cat " + shlex.quote(str(FIXTURE)) + "\n",
+        encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def probe_call_count(script: Path) -> int:
+    """How many times write_probe_fake's binary was invoked."""
+    counter = script.parent / "calls"
+    if not counter.exists():
+        return 0
+    return counter.read_text(encoding="utf-8").count("call")
 
 
 class StubRunner:
@@ -157,6 +188,7 @@ class ServerTest(unittest.TestCase):
 
     def setUp(self):
         PROBE_CALLS.clear()
+        PROBE_COOKIES.clear()
         self.oembed.calls.clear()
         self.oembed.fail = False
 
@@ -240,6 +272,65 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(payload, PROBE_FIELDS)
         # The route normalized youtu.be to the canonical watch URL.
         self.assertEqual(PROBE_CALLS, [WATCH_URL])
+        self.assertEqual(PROBE_COOKIES, [None])
+
+    def test_probe_passes_cookies_through(self):
+        query = urllib.parse.urlencode(
+            {"url": WATCH_URL, "cookies": "firefox"})
+        status, headers, payload = self.json_call(
+            "GET", "/api/probe?" + query, token=self.token)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, PROBE_FIELDS)
+        self.assertEqual(PROBE_CALLS, [WATCH_URL])
+        self.assertEqual(PROBE_COOKIES, ["firefox"])
+
+    def test_probe_bad_cookies_400(self):
+        query = urllib.parse.urlencode(
+            {"url": WATCH_URL, "cookies": "lynx"})
+        result = self.json_call("GET", "/api/probe?" + query,
+                                token=self.token)
+        self.assert_error(result, 400, "bad_request")
+        self.assertEqual(PROBE_CALLS, [])
+
+    def test_probe_cache_reuses_result_and_keys_on_cookies(self):
+        # Two identical probes must invoke yt-dlp -J once; a different
+        # cookie context is a separate cache entry.
+        cache = {}
+        fake = write_probe_fake(self.root / "probe-fake")
+
+        def probe_fn(url, cookies=None):
+            return probe_url(url, str(fake), cache=cache, cookies=cookies)
+
+        original = self.server.probe_fn
+        self.server.probe_fn = probe_fn
+        try:
+            query = urllib.parse.urlencode({"url": WATCH_URL})
+            for _ in range(2):
+                status, headers, payload = self.json_call(
+                    "GET", "/api/probe?" + query, token=self.token)
+                self.assertEqual(status, 200)
+                self.assertEqual(payload["title"], "Me at the zoo")
+            self.assertEqual(probe_call_count(fake), 1)
+            self.assertEqual(len(cache), 1)
+
+            query_firefox = urllib.parse.urlencode(
+                {"url": WATCH_URL, "cookies": "firefox"})
+            for _ in range(2):
+                status, headers, payload = self.json_call(
+                    "GET", "/api/probe?" + query_firefox, token=self.token)
+                self.assertEqual(status, 200)
+            self.assertEqual(probe_call_count(fake), 2)
+            self.assertEqual(len(cache), 2)
+
+            # cookies=none is the same effective probe as no cookie: cached.
+            query_none = urllib.parse.urlencode(
+                {"url": WATCH_URL, "cookies": "none"})
+            status, headers, payload = self.json_call(
+                "GET", "/api/probe?" + query_none, token=self.token)
+            self.assertEqual(status, 200)
+            self.assertEqual(probe_call_count(fake), 2)
+        finally:
+            self.server.probe_fn = original
 
     def test_probe_bad_url_400(self):
         paths = [
@@ -534,6 +625,82 @@ class ServerTest(unittest.TestCase):
                                      token=self.token)
         self.assertEqual(after, before)
 
+    def test_settings_bad_scalar_and_enum_types_400(self):
+        _, _, before = self.json_call("GET", "/api/settings",
+                                      token=self.token)
+        bodies = [
+            {"port": "abc"},
+            {"port": 0},
+            {"port": 65536},
+            {"port": True},
+            {"port": 8756.5},
+            {"port": None},
+            {"concurrency": "x"},
+            {"concurrency": 0},
+            {"concurrency": 17},
+            {"concurrency": False},
+            {"quality": 123},
+            {"quality": "4k"},
+            {"codec": "vp9"},
+            {"container": "avi"},
+            {"subtitles": 7},
+            {"subtitles": {"langs": "en"}},
+            {"subtitles": {"langs": [1, 2]}},
+            {"subtitles": {"auto": "yes"}},
+            {"subtitles": {"mode": "burn"}},
+            {"subtitles": {"sidecar_format": 5}},
+            {"playlist": {"mode": "shuffle"}},
+            {"playlist": {"range": 3}},
+            {"cookies": {"browser": "lynx"}},
+            {"output": {"subfolder": "bogus"}},
+            {"output": {"template": "../%(title)s.%(ext)s"}},
+            {"output": {"template": "/etc/%(title)s.%(ext)s"}},
+            {"output": {"template": ["x"]}},
+            {"output": {"restrict_filenames": "yes"}},
+            {"postprocess": {"embed_thumbnail": "yes"}},
+            {"postprocess": {"add_metadata": 1}},
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                result = self.json_call("PUT", "/api/settings", body=body,
+                                        token=self.token)
+                self.assert_error(result, 400, "bad_request")
+        _, _, after = self.json_call("GET", "/api/settings",
+                                     token=self.token)
+        self.assertEqual(after, before)
+
+    def test_settings_accepts_valid_boundaries_and_enums(self):
+        _, _, before = self.json_call("GET", "/api/settings",
+                                      token=self.token)
+        bodies = [
+            {"port": 1},
+            {"port": 65535},
+            {"concurrency": 1},
+            {"concurrency": 16},
+            {"quality": "720", "codec": "best", "container": "mkv"},
+            {"subtitles": {"langs": ["en", "bn"], "auto": True,
+                           "mode": "sidecar", "sidecar_format": "vtt"}},
+            {"playlist": {"mode": "range", "range": "3-10"}},
+            {"cookies": {"browser": "firefox"}},
+            {"output": {"subfolder": "playlist",
+                        "template": "%(title)s.%(ext)s",
+                        "restrict_filenames": True}},
+            {"postprocess": {"embed_thumbnail": False,
+                             "add_metadata": False}},
+        ]
+        try:
+            for body in bodies:
+                with self.subTest(body=body):
+                    status, headers, payload = self.json_call(
+                        "PUT", "/api/settings", body=body, token=self.token)
+                    self.assertEqual(status, 200, payload)
+                    self.assertEqual(payload, {"ok": True})
+        finally:
+            restore = {key: value for key, value in before.items()
+                       if key != "token"}
+            self.json_call("PUT", "/api/settings", body=restore,
+                           token=self.token)
+
     def test_settings_deep_merge_and_output_dir(self):
         out_dir = self.root / "downloads" / "fresh"
         status, headers, payload = self.json_call(
@@ -590,13 +757,40 @@ class ServerTest(unittest.TestCase):
         job_id = self.store.record_job({
             "url": WATCH_URL, "status": "done",
             "file_paths": [str(media)]})
-        with mock.patch("subprocess.run") as run:
+        with mock.patch("subprocess.run",
+                        return_value=mock.Mock(returncode=0)) as run:
             result = self.json_call("POST", "/api/reveal",
                                     body={"job_id": job_id},
                                     token=self.token)
         self.assertEqual(result[0], 200)
         self.assertEqual(result[2], {"ok": True})
-        run.assert_called_once_with(["xdg-open", str(media)])
+        run.assert_called_once_with(["xdg-open", str(media)], timeout=10)
+
+    def test_reveal_xdg_open_failures_500(self):
+        media = self.root / "reveal-fail.mp4"
+        media.write_bytes(b"video")
+        job_id = self.store.record_job({
+            "url": WATCH_URL, "status": "done",
+            "file_paths": [str(media)]})
+        exceptions = [
+            FileNotFoundError("xdg-open"),
+            PermissionError("denied"),
+            OSError("cannot execute"),
+            subprocess.TimeoutExpired(["xdg-open"], 10),
+        ]
+        for exc in exceptions:
+            with self.subTest(exc=type(exc).__name__):
+                with mock.patch("subprocess.run", side_effect=exc):
+                    result = self.json_call("POST", "/api/reveal",
+                                            body={"job_id": job_id},
+                                            token=self.token)
+                self.assert_error(result, 500, "reveal_failed")
+        with mock.patch("subprocess.run",
+                        return_value=mock.Mock(returncode=3)):
+            result = self.json_call("POST", "/api/reveal",
+                                    body={"job_id": job_id},
+                                    token=self.token)
+        self.assert_error(result, 500, "reveal_failed")
 
     # -- static / routing ---------------------------------------------------
 
@@ -624,6 +818,78 @@ class ServerTest(unittest.TestCase):
     def test_404_unknown_path(self):
         result = self.json_call("GET", "/nope")
         self.assert_error(result, 404, "not_found")
+
+    # -- Host header (DNS rebinding guard) ----------------------------------
+
+    def _raw_request(self, host_header, path="/", headers=None):
+        """Send a request with full control over the Host header."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.putrequest("GET", path, skip_host=True,
+                            skip_accept_encoding=True)
+            if host_header is not None:
+                conn.putheader("Host", host_header)
+            for name, value in (headers or {}).items():
+                conn.putheader(name, value)
+            conn.endheaders()
+            resp = conn.getresponse()
+            body = resp.read()
+            return resp.status, resp.getheaders(), body
+        finally:
+            conn.close()
+
+    def test_bad_host_header_403(self):
+        bad_hosts = [
+            "evil.com",
+            "evil.com:%d" % self.port,
+            "127.0.0.1.evil.com",
+            "localhost.evil.com",
+            "127.0.0.2:%d" % self.port,
+            "127.0.0.1@evil.com",
+            "127.0.0.1:abc",
+            "127.0.0.1:99999",
+            "127.0.0.1:0",
+            "localhost:8756:1",
+            "[::2]:%d" % self.port,
+            "",
+            None,  # missing Host header entirely
+        ]
+        for host in bad_hosts:
+            with self.subTest(host=host):
+                status, headers, raw = self._raw_request(host)
+                self.assertEqual(status, 403)
+                payload = json.loads(raw.decode("utf-8"))
+                self.assertEqual(set(payload), {"error"})
+                self.assertEqual(payload["error"]["code"], "bad_host")
+                self.assertTrue(payload["error"]["message"])
+                self.assertNotIn("Access-Control-Allow-Origin", headers)
+        # The Host check applies to unauthenticated routes and authenticated
+        # API calls alike (it runs before token auth and routing).
+        for path, extra in (("/api/health", {}),
+                            ("/api/settings", {"X-YTD-Token": self.token}),
+                            ("/style.css", {})):
+            with self.subTest(path=path):
+                status, _, raw = self._raw_request("evil.com", path=path,
+                                                   headers=extra)
+                self.assertEqual(status, 403)
+                payload = json.loads(raw.decode("utf-8"))
+                self.assertEqual(payload["error"]["code"], "bad_host")
+
+    def test_loopback_host_headers_allowed(self):
+        allowed = [
+            "127.0.0.1:%d" % self.port,
+            "127.0.0.1",
+            "localhost:%d" % self.port,
+            "LOCALHOST:%d" % self.port,
+            "localhost",
+            "[::1]:%d" % self.port,
+            "[::1]",
+        ]
+        for host in allowed:
+            with self.subTest(host=host):
+                status, _, raw = self._raw_request(host)
+                self.assertEqual(status, 200)
+                self.assertIn(b"window.YTD_TOKEN=", raw)
 
     def test_unknown_api_path_requires_auth(self):
         result = self.json_call("GET", "/api/does-not-exist")

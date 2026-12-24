@@ -157,6 +157,14 @@ class ProbeUrlTest(unittest.TestCase):
             f"cat {shlex.quote(str(FIXTURE))}\n"
         ))
 
+    def argv_script(self) -> str:
+        """A fake yt-dlp that records its args and cats the fixture."""
+        self.argv_log = self.root / "argv.log"
+        return write_fake_ytdlp(self.root, (
+            "printf '%s\\n' \"$@\" > " + shlex.quote(str(self.argv_log)) + "\n"
+            "cat " + shlex.quote(str(FIXTURE)) + "\n"
+        ))
+
     def calls(self) -> int:
         """How many times the fake binary has been invoked."""
         if not self.counter.exists():
@@ -184,6 +192,21 @@ class ProbeUrlTest(unittest.TestCase):
         self.assertEqual(log.read_text(encoding="utf-8").splitlines(),
                          [script, "-J", URL])
 
+    def test_probe_url_cookies_argv(self):
+        script = self.argv_script()
+        fields = probe_url(URL, script, cookies="firefox")
+        self.assertEqual(fields["title"], "Me at the zoo")
+        self.assertEqual(
+            self.argv_log.read_text(encoding="utf-8").splitlines(),
+            ["-J", "--cookies-from-browser", "firefox", URL])
+
+    def test_probe_url_cookies_none_argv_unchanged(self):
+        script = self.argv_script()
+        probe_url(URL, script, cookies="none")
+        self.assertEqual(
+            self.argv_log.read_text(encoding="utf-8").splitlines(),
+            ["-J", URL])
+
     def test_probe_cache(self):
         script = self.counter_script()
         cache = {}
@@ -206,6 +229,22 @@ class ProbeUrlTest(unittest.TestCase):
         probe_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                   script, cache=cache)
         self.assertEqual(self.calls(), 2)
+
+    def test_probe_cache_separates_cookie_browser(self):
+        script = self.counter_script()
+        cache = {}
+        probe_url(URL, script, cache=cache, cookies="firefox")
+        probe_url(URL, script, cache=cache, cookies="firefox")
+        self.assertEqual(self.calls(), 1)
+        # No cookie context (None or the explicit "none") is its own entry.
+        probe_url(URL, script, cache=cache)
+        probe_url(URL, script, cache=cache, cookies="none")
+        self.assertEqual(self.calls(), 2)
+        # A different browser probes again, then caches under its own key.
+        probe_url(URL, script, cache=cache, cookies="chrome")
+        self.assertEqual(self.calls(), 3)
+        probe_url(URL, script, cache=cache, cookies="chrome")
+        self.assertEqual(self.calls(), 3)
 
     def test_probe_cache_ttl_expiry(self):
         script = self.counter_script()

@@ -88,6 +88,7 @@ RESULT={quote(str(self.result))}
 for arg in "$@"; do
   if [ "$arg" = "-J" ]; then
     printf '%s\\n' "$@" > "$CTRL/probe-args"
+    echo call >> "$CTRL/probe-calls"
     if [ -f "$CTRL/probe-fail" ]; then
       echo "ERROR: no formats" >&2
       exit 1
@@ -172,6 +173,13 @@ class JobRunnerTest(unittest.TestCase):
             if time.monotonic() > deadline:
                 self.fail(f"job {job_id} never reached a terminal status: {job}")
             time.sleep(0.02)
+
+    def _probe_call_count(self) -> int:
+        """How many times the fake has handled a -J probe."""
+        path = self.fake.ctrl / "probe-calls"
+        if not path.exists():
+            return 0
+        return path.read_text(encoding="utf-8").count("call")
 
     # -- parse_progress --------------------------------------------------
 
@@ -282,6 +290,49 @@ class JobRunnerTest(unittest.TestCase):
         probe_args = probe_file.read_text(encoding="utf-8").splitlines()
         self.assertIn("-J", probe_args)
         self.assertNotIn("--no-quiet", probe_args)
+
+    def test_probe_receives_cookie_browser(self):
+        # I1: the probe must run with the same cookie context as the
+        # download, or age-restricted/members-only videos fail at probing.
+        options = valid_options(self.root)
+        options["cookies"]["browser"] = "firefox"
+        self.runner.start()
+        job_id = self.runner.submit(URL, options)
+        job = self._wait_terminal(job_id)
+        self.assertEqual(job["status"], "done", msg=job)
+        probe_args = (self.fake.ctrl / "probe-args").read_text(
+            encoding="utf-8").splitlines()
+        self.assertEqual(
+            probe_args, ["-J", "--cookies-from-browser", "firefox", URL])
+
+    def test_probe_without_cookies_has_no_cookie_args(self):
+        self.runner.start()
+        job_id = self.runner.submit(URL, valid_options(self.root))
+        job = self._wait_terminal(job_id)
+        self.assertEqual(job["status"], "done", msg=job)
+        probe_args = (self.fake.ctrl / "probe-args").read_text(
+            encoding="utf-8").splitlines()
+        self.assertEqual(probe_args, ["-J", URL])
+
+    def test_probe_cache_shared_between_jobs(self):
+        cache = {}
+        runner = JobRunner(self.store, str(self.fake.script),
+                           concurrency=1, probe_cache=cache)
+        self.addCleanup(runner.stop)
+        runner.start()
+        first = runner.submit(URL, valid_options(self.root))
+        self._wait_terminal(first)
+        self.assertEqual(self._probe_call_count(), 1)
+        second = runner.submit(URL, valid_options(self.root))
+        self._wait_terminal(second)
+        self.assertEqual(self._probe_call_count(), 1,
+                         "identical job must reuse the shared probe cache")
+        # A different cookie browser is a separate cache entry.
+        with_cookies = valid_options(self.root)
+        with_cookies["cookies"]["browser"] = "firefox"
+        third = runner.submit(URL, with_cookies)
+        self._wait_terminal(third)
+        self.assertEqual(self._probe_call_count(), 2)
 
     def test_large_stdout_does_not_deadlock(self):
         # D2 regression: >64 KiB on stdout must be drained concurrently
