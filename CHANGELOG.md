@@ -80,4 +80,9 @@ subtitles, from the browser or the web page.
 - Updating yt-dlp is a CLI action (`install.sh --update-ytdlp`); there is no
   web-UI update button in v1.
 - Live/premiere downloads depend on yt-dlp and are experimental.
+- Queue progress (%/speed/ETA) and the intermediate `postprocessing` status
+  do not display with real yt-dlp 2026.12.06 because the helper's
+  `--print after_move:filepath` implies `--quiet`, which suppresses yt-dlp's
+  progress and post-process marker lines; downloads still complete (see
+  `docs/e2e-report.md`, D1 — a follow-up to pass `--no-quiet` is pending).
 - No git remote is configured yet; publishing to a remote is future work.
