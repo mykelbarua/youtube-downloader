@@ -598,14 +598,21 @@
       playlist = { mode: mode, range: "" };
     }
 
+    // Parity with the web UI (helper/web/app.js collectOptions): when no
+    // subtitle language is checked and auto-generated captions are off, a
+    // non-"none" mode fails validation ("pick at least one subtitle
+    // language..."), so coerce the stored default mode to "none".
+    var auto = $("sub-auto").checked;
+    var subtitleMode = langs.length || auto ? $("sub-mode").value : "none";
+
     return {
       quality: $("quality").value,
       codec: $("codec").value,
       container: $("container").value,
       subtitles: {
         langs: langs,
-        auto: $("sub-auto").checked,
-        mode: $("sub-mode").value,
+        auto: auto,
+        mode: subtitleMode,
         sidecar_format: defaults.subtitles.sidecar_format || "srt"
       },
       playlist: playlist,
