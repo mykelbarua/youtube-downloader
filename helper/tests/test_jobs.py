@@ -5,10 +5,14 @@ Every yt-dlp invocation here goes to a fake shell script in a temp dir
 touches the network and the real ~/.local/bin/yt-dlp is never used. The
 fake handles ``-J`` by catting the real recorded fixture
 (tests/fixtures/ytinfo-single.json) and, in download mode, emits three
-``[download] NN%`` progress lines to stderr (~0.2 s apart), writes a
-result file and prints its path to stdout. Marker files in the fake's
-control dir steer it: ``exit`` (exit code), ``err`` (stderr content on
-failure), ``sleep`` (pre-download delay), ``no-progress``, ``probe-fail``.
+``[download] NN%`` progress lines to stdout (~0.2 s apart), writes a
+result file and prints its path to stdout — matching real yt-dlp, whose
+progress and postprocess markers go to stdout. Marker files in the
+fake's control dir steer it: ``exit`` (exit code), ``err`` (stderr
+content on failure), ``sleep`` (pre-download delay), ``no-progress``,
+``probe-fail``, ``postprocess`` (seconds to hold after a stdout
+``[Merger]`` marker), ``flood`` (number of filler stdout lines to write
+before the result, to overflow the 64 KiB pipe buffer).
 
 JobRunner.start() must precede submit() in every test (the daemon boots
 the runner before serving submissions): start() first runs
@@ -96,11 +100,23 @@ if [ -f "$CTRL/sleep" ]; then
   sleep "$(cat "$CTRL/sleep")"
 fi
 if [ ! -f "$CTRL/no-progress" ]; then
-  echo "[download]  33.3% of ~1.00MiB at 512.00KiB/s ETA 00:02" >&2
+  echo "[download]  33.3% of ~1.00MiB at 512.00KiB/s ETA 00:02"
   sleep 0.2
-  echo "[download]  66.6% of ~1.00MiB at 512.00KiB/s ETA 00:01" >&2
+  echo "[download]  66.6% of ~1.00MiB at 512.00KiB/s ETA 00:01"
   sleep 0.2
-  echo "[download] 100.0% of ~1.00MiB at 512.00KiB/s" >&2
+  echo "[download] 100.0% of ~1.00MiB at 512.00KiB/s"
+fi
+if [ -f "$CTRL/flood" ]; then
+  I=0
+  N=$(cat "$CTRL/flood")
+  while [ "$I" -lt "$N" ]; do
+    echo "filler output line $I padding padding padding padding"
+    I=$((I + 1))
+  done
+fi
+if [ -f "$CTRL/postprocess" ]; then
+  echo "[Merger] Merging formats into \\"$RESULT\\""
+  sleep "$(cat "$CTRL/postprocess")"
 fi
 EXIT=0
 if [ -f "$CTRL/exit" ]; then
@@ -198,6 +214,54 @@ class JobRunnerTest(unittest.TestCase):
         self.assertEqual(job["title"], "Me at the zoo")
         self.assertEqual(job["duration"], 19)
         self.assertEqual(job["error"], "")
+
+    def test_progress_parsed_from_stdout(self):
+        # D1 regression: real yt-dlp writes [download] NN% to stdout; the
+        # snapshot must show progress > 0 while the job is still active.
+        self.runner.start()
+        job_id = self.runner.submit(URL, valid_options(self.root))
+        seen: list[float] = []
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            for job in self.runner.snapshot():
+                if job["id"] == job_id:
+                    seen.append(job["progress"])
+            job = self.store.get_job(job_id)
+            if job["status"] not in ACTIVE_STATUSES:
+                break
+            time.sleep(0.01)
+        job = self.store.get_job(job_id)
+        self.assertEqual(job["status"], "done", msg=job)
+        self.assertTrue(any(progress > 0 for progress in seen),
+                        f"progress from stdout never surfaced: {seen}")
+        self.assertEqual(job["progress"], 100.0)
+
+    def test_postprocess_marker_from_stdout(self):
+        # D1 regression: a [Merger] marker on stdout moves the job to
+        # postprocessing while the download phase is over.
+        (self.fake.ctrl / "postprocess").write_text("1")
+        self.runner.start()
+        job_id = self.runner.submit(URL, valid_options(self.root))
+        saw_postprocessing = self._wait_for(
+            lambda: any(j["id"] == job_id
+                        and j["status"] == "postprocessing"
+                        for j in self.runner.snapshot()),
+            timeout=10)
+        self.assertTrue(saw_postprocessing,
+                        "job never entered postprocessing from stdout marker")
+        job = self._wait_terminal(job_id)
+        self.assertEqual(job["status"], "done", msg=job)
+
+    def test_large_stdout_does_not_deadlock(self):
+        # D2 regression: >64 KiB on stdout must be drained concurrently
+        # with stderr; reading stdout only after stderr EOF deadlocks
+        # when the pipe buffer fills and the child blocks writing.
+        (self.fake.ctrl / "flood").write_text("5000")
+        self.runner.start()
+        job_id = self.runner.submit(URL, valid_options(self.root))
+        job = self._wait_terminal(job_id, timeout=15.0)
+        self.assertEqual(job["status"], "done", msg=job)
+        self.assertEqual(job["file_paths"], [str(self.fake.result)])
 
     def test_job_error_surfaces_stderr(self):
         # Review Focus 3: yt-dlp exits non-zero; its stderr message must

@@ -2,11 +2,11 @@
 
 JobRunner owns the download lifecycle for one daemon: it validates and
 records submissions (ytdlp.normalize_url / validate_options +
-Store.record_job), runs them on a fixed pool of worker threads, streams
-yt-dlp's stderr to keep the per-job progress columns fresh, surfaces
-yt-dlp's final error line when a job fails, cancels jobs by killing
-their whole process group, and recovers jobs orphaned by a helper
-restart.
+Store.record_job), runs them on a fixed pool of worker threads, drains
+yt-dlp's stdout and stderr concurrently to keep the per-job progress
+columns fresh, surfaces yt-dlp's final error line when a job fails,
+cancels jobs by killing their whole process group, and recovers jobs
+orphaned by a helper restart.
 
 State machine: queued -> probing -> downloading -> postprocessing ->
 done | error, with cancel() moving a queued or active job to cancelled
@@ -48,7 +48,8 @@ _PROGRESS_RE = re.compile(
     r"(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?"
 )
 
-# stderr markers that mean yt-dlp has moved past downloading.
+# Output markers that mean yt-dlp has moved past downloading. yt-dlp
+# prints them to stdout alongside the [download] progress lines.
 _POSTPROCESS_MARKERS = (
     "[Merger]", "[EmbedSubtitle]", "[Metadata]", "[Fixup]", "[ExtractAudio]",
 )
@@ -68,7 +69,7 @@ class JobSubmitError(ValueError):
 
 
 def parse_progress(line: str) -> dict | None:
-    """Extract download progress from one yt-dlp stderr line.
+    """Extract download progress from one line of yt-dlp output.
 
     Returns ``{"percent": float}`` plus whichever of ``"total"``,
     ``"speed"`` and ``"eta"`` the line carries (optional groups are
@@ -267,9 +268,9 @@ class JobRunner:
                 return
             self._active[job_id] = proc
         try:
-            error_line = self._stream(proc, job_id)
+            stdout_lines, error_line = self._consume_output(proc, job_id)
             returncode = proc.wait()
-            file_paths, file_size = self._collect_files(proc)
+            file_paths, file_size = self._collect_files(stdout_lines)
             with self._lock:
                 if not self._is_active(job_id):
                     return  # cancelled mid-flight: cancel() owns the status
@@ -293,30 +294,78 @@ class JobRunner:
                 if stream is not None:
                     stream.close()
 
-    def _stream(self, proc: subprocess.Popen, job_id: str) -> str:
-        """Consume stderr, updating progress/postprocessing columns.
+    def _consume_output(
+        self, proc: subprocess.Popen, job_id: str
+    ) -> tuple[list[str], str]:
+        """Drain stdout and stderr concurrently until both hit EOF.
 
-        Returns the last non-blank, non-progress stderr line — the error
-        candidate stored when the job exits non-zero.
+        Returns ``(stdout_lines, error_line)``: every non-progress stdout
+        line in order (filepath candidates, filtered by _collect_files),
+        and the last non-blank, non-progress stderr line (the error
+        candidate stored when the job exits non-zero).
+
+        Both pipes are drained from process start because yt-dlp writes
+        progress lines and postprocess markers to stdout: waiting for
+        stderr EOF before reading stdout lets a long download fill the
+        64 KiB stdout pipe while the child blocks writing, deadlocking
+        the worker.
         """
-        last_line = ""
-        for line in proc.stderr:
-            line = line.rstrip()
-            parsed = parse_progress(line)
-            if parsed is not None:
-                self._update_progress(job_id, parsed)
-                continue
-            if any(marker in line for marker in _POSTPROCESS_MARKERS):
-                self._mark_postprocessing(job_id)
-            if line:
-                last_line = line
-        return last_line
+        stdout_lines: list[str] = []
+        stderr_last = [""]
+        failures: list[BaseException] = []
 
-    def _collect_files(self, proc: subprocess.Popen) -> tuple[list[str], int]:
+        def drain_stdout() -> None:
+            try:
+                for raw in proc.stdout:
+                    line = raw.rstrip()
+                    parsed = parse_progress(line)
+                    if parsed is not None:
+                        self._update_progress(job_id, parsed)
+                        continue
+                    if any(marker in line for marker in _POSTPROCESS_MARKERS):
+                        self._mark_postprocessing(job_id)
+                    if line:
+                        stdout_lines.append(line)
+            except BaseException as exc:  # transport to the worker thread
+                failures.append(exc)
+                # Unblock the other reader: without a live child writing
+                # to the pipes, both iterate to EOF promptly.
+                self._kill(proc)
+
+        def drain_stderr() -> None:
+            try:
+                for raw in proc.stderr:
+                    line = raw.rstrip()
+                    if parse_progress(line) is not None:
+                        continue
+                    if line:
+                        stderr_last[0] = line
+            except BaseException as exc:  # transport to the worker thread
+                failures.append(exc)
+                # Unblock the other reader: without a live child writing
+                # to the pipes, both iterate to EOF promptly.
+                self._kill(proc)
+
+        readers = [
+            threading.Thread(
+                target=drain_stdout, name=f"ytd-stdout-{job_id}",
+                daemon=True),
+            threading.Thread(
+                target=drain_stderr, name=f"ytd-stderr-{job_id}",
+                daemon=True),
+        ]
+        for reader in readers:
+            reader.start()
+        for reader in readers:
+            reader.join()
+        if failures:
+            raise failures[0]
+        return stdout_lines, stderr_last[0]
+
+    def _collect_files(self, lines: list[str]) -> tuple[list[str], int]:
         """Existing file paths printed by --print after_move:filepath."""
-        text = proc.stdout.read() if proc.stdout is not None else ""
         paths = []
-        for line in text.splitlines():
+        for line in lines:
             path = line.strip()
             if path and os.path.isfile(path):
                 paths.append(path)
@@ -331,8 +380,8 @@ class JobRunner:
 
     def _mark_postprocessing(self, job_id: str) -> None:
         # Only forward from downloading: a late marker line must never
-        # clobber a cancelled status (the worker may still be draining
-        # buffered stderr after cancel() killed the process).
+        # clobber a cancelled status (the reader may still be draining
+        # buffered output after cancel() killed the process).
         with self._lock:
             job = self.store.get_job(job_id)
             if job is not None and job["status"] == "downloading":
