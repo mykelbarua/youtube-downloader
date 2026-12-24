@@ -174,7 +174,7 @@ Save persists defaults used to pre-fill the popup.
 | Firefox version (`about:support`) | |
 | Helper version (`ytd-helper --version` → `ytd-helper 0.1.0`) | |
 | Flows 1–5 all pass | yes / no |
-| Known issue observed (Queue % stays 0 / no post-processing status with real yt-dlp; long-download stall is fixed in 0.1.0 — see `docs/TROUBLESHOOTING.md`) | yes / no / n/a |
+| Known issues observed (Queue % / post-processing status, long-download stall — both fixed in 0.1.0, see `docs/TROUBLESHOOTING.md`) | yes / no / n/a |
 | Notes / issues filed | |
 
 Overall: [ ] **Accepted for v0.1.0** · [ ] **Changes requested**

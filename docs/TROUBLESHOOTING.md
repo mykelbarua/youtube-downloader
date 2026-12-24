@@ -252,30 +252,34 @@ the `-f` selector (e.g. `-f "bestvideo[height<=240]+bestaudio/best"`).
 
 ---
 
-## Queue progress stays at 0% and post-processing status is not shown
+## Queue progress stays at 0% / post-processing status is not shown (fixed in 0.1.0)
 
-Known issue in v0.1.0 when running against real yt-dlp (2026.12.06). The
-**Queue** tab shows job **status** correctly and downloads finish, but
-percentage/speed/ETA stay at 0 / blank and post-processing jobs jump straight
-from `downloading` to `done`.
+This affected pre-release builds of the helper when running against real
+yt-dlp (2026.12.06): the **Queue** tab showed job **status** correctly and
+downloads finished, but percentage/speed/ETA stayed at 0 / blank and
+post-processing jobs jumped straight from `downloading` to `done`.
 
-Cause: the helper runs yt-dlp with `--print after_move:filepath` to learn the
-saved file path, and yt-dlp's `--print` implies `--quiet`, which suppresses
-yt-dlp's `[download] NN%` progress lines and `[Merger]` / `[Metadata]` /
-`[EmbedThumbnail]` markers. The job-runner fix in 0.1.0 that reads progress
-from stdout is in place and verified against real yt-dlp output (see
-[`e2e-report.md`](e2e-report.md), "Post-fix re-check addendum"), but the
-shipped yt-dlp arguments still hide the output during real downloads. A
-follow-up change will pass `--no-quiet` to yt-dlp for downloads.
+It is **fixed in 0.1.0** (commits `6755ce6` and `9d122ff`):
 
-The long-download stall found during the same E2E run **is fixed in 0.1.0**:
-the helper now drains yt-dlp's stdout and stderr concurrently, so a download
-whose output exceeds the pipe buffer can no longer hang in `downloading`
-(covered by the regression test `test_large_stdout_does_not_deadlock`).
+- The job runner now reads yt-dlp's `[download] NN%` progress lines and
+  `[Merger]` / `[Metadata]` / `[EmbedThumbnail]` markers from **stdout**,
+  where real yt-dlp writes them (it previously read stderr).
+- It drains stdout and stderr concurrently, so a long download whose output
+  exceeds the pipe buffer can no longer hang in `downloading` (covered by the
+  regression test `test_large_stdout_does_not_deadlock`).
+- yt-dlp's `--print after_move:filepath` implies `--quiet`, which hides the
+  progress and post-process lines; the helper now passes `--no-quiet` after
+  `--print` for downloads (the `-J` probe is untouched), so the lines are
+  emitted again.
 
-Workaround until the follow-up: downloads complete normally and files land in
-the output directory. To watch live progress in the meantime, use the
-extension's **Copy yt-dlp command** fallback in a terminal.
+The fix was verified on a real YouTube download in the shipped invocation:
+progress rises to 100 %, the job is shown in `postprocessing` while yt-dlp
+merges formats and embeds the thumbnail/metadata, and it finishes `done` — see
+[`e2e-report.md`](e2e-report.md), "Final post-fix re-check addendum".
+
+If you still see the progress bar stuck at 0 % in `ytd-helper` 0.1.0, check
+`ytd-helper --version` and reinstall/update the helper; the extension's
+**Copy yt-dlp command** fallback still works in a terminal.
 
 ---
 

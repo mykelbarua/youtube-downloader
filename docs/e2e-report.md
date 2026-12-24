@@ -5,16 +5,15 @@
 **Overall:** every required E2E assertion **passed**. Two real product defects
 were additionally found while observing the queue (D1, D2 — see
 [Defects found during E2E — history and resolution](#defects-found-during-e2e--history-and-resolution)).
-Both were reported as concerns; the job-runner fix landed in commit `6755ce6`.
-The [post-fix re-check](#post-fix-re-check-addendum--2026-12-24-head-6755ce6)
-confirms the runner now reads progress/post-process markers from stdout and
-drains both pipes concurrently: D2 (long-download pipe deadlock) is **fixed**,
-and the D1 runner change is verified working with real yt-dlp when yt-dlp
-emits the lines. The re-check also confirmed a remaining D1 issue in the
-shipped invocation: `--print after_move:filepath` implies `--quiet` in
-yt-dlp 2026.12.06, which suppresses progress and post-process marker output,
-so Queue % still stays at 0 and `postprocessing` is skipped. The release tag
-`v0.1.0` therefore remains deferred pending that follow-up.
+Both were reported as concerns and are **fixed in 0.1.0**: the job-runner fix
+in `6755ce6` reads progress/post-process markers from stdout and drains both
+pipes concurrently (D2), and `9d122ff` adds `--no-quiet` after `--print` so
+yt-dlp actually emits those lines for the shipped invocation (D1 residual —
+`--print` implies `--quiet`). The
+[final post-fix re-check](#final-post-fix-re-check-addendum--2026-12-24-head-9d122ff)
+against real YouTube confirmed progress rising above 0 and reaching 100 %,
+`postprocessing` observed, `done`, and the merged, thumbnail-embedded file on
+disk. Release tag `v0.1.0` is created at this state.
 
 Every command below was run against the real helper on this machine; the
 output is copied verbatim from the captured run logs. `$TOKEN` is the
@@ -54,7 +53,7 @@ directory `$HOME/.hermes/cache/scratch/task15-e2e.VKl7ht/logs/`.
 | 12 | Orphan recovery → seeded `downloading` row becomes `error` / `helper restarted mid-job` after restart | PASS |
 | 13 | Queue ordering → 3 jobs, concurrency 2, never more than 2 `downloading` | PASS |
 | 14 | Existing suites: Python 150/150 OK, Node 32/32 pass, `test-install.sh` 52/52 | PASS |
-| 15 | Queue progress / `postprocessing` updates with real yt-dlp | **FAIL at `ea969e6` — D1**; runner fix in `6755ce6`, residual `--quiet` issue confirmed post-fix (see [post-fix re-check](#post-fix-re-check-addendum--2026-12-24-head-6755ce6)) |
+| 15 | Queue progress / `postprocessing` updates with real yt-dlp | **FAIL at `ea969e6` — D1**; fixed in `6755ce6` (stdout parsing) + `9d122ff` (`--no-quiet` after `--print`); verified by the [final re-check](#final-post-fix-re-check-addendum--2026-12-24-head-9d122ff) |
 | 16 | Long download with large stdout volume | **FAIL at `ea969e6` — D2**; **fixed in `6755ce6`** (concurrent pipe drain; regression test `test_large_stdout_does_not_deadlock`) |
 
 ## Environment workaround: YouTube bot-check (NOT a product change)
@@ -903,14 +902,14 @@ test-install.sh: 52 passed, 0 failed
 
 These were not required checks, but were observed while inspecting the queue
 state of the real downloads at `ea969e6`. Both were reported as **product**
-defects (no product code was changed in that docs task). The job-runner fix
-landed in commit `6755ce6` (`fix: read yt-dlp progress from stdout; drain both
-pipes concurrently (deadlock fix)`); the post-fix real-network re-check is
-recorded in the [addendum](#post-fix-re-check-addendum--2026-12-24-head-6755ce6).
-Summary: **D2 is fixed**; **D1's runner change is in place and verified
-working with real yt-dlp when yt-dlp emits progress markers, but the shipped
-invocation still hides them via `--print`'s implied `--quiet` (see D1
-resolution below).**
+defects (no product code was changed in that docs task). They were fixed in
+two commits: `6755ce6` (`fix: read yt-dlp progress from stdout; drain both
+pipes concurrently (deadlock fix)`) and `9d122ff` (`fix: add --no-quiet after
+--print so yt-dlp emits progress lines (D1 residual)`). Real-network re-checks
+are recorded in the [first addendum](#post-fix-re-check-addendum--2026-12-24-head-6755ce6)
+and the [final addendum](#final-post-fix-re-check-addendum--2026-12-24-head-9d122ff).
+Summary: **both D1 and D2 are fixed in 0.1.0 and verified against real yt-dlp
+in the shipped invocation.**
 
 ### D1 — Real yt-dlp writes progress and post-process lines to stdout, but the helper only reads stderr (original finding at `ea969e6`)
 
@@ -998,10 +997,11 @@ final `progress == 100.0`) and `test_postprocess_marker_from_stdout` (a stdout
 `[Merger]` marker moves the job to `postprocessing`). The fake `yt-dlp` in
 the tests now writes progress to stdout like the real binary.
 
-**Post-fix re-check (HEAD `6755ce6`, real yt-dlp 2026.12.06) — remaining
-issue:** run A in the [addendum](#post-fix-re-check-addendum--2026-12-24-head-6755ce6)
-used the shipped helper invocation and still observed `progress: 0.0` in
-every `/api/jobs` and `/api/history` sample and no `postprocessing` state
+**Post-fix re-check at `6755ce6` (real yt-dlp 2026.12.06) — residual issue
+found and fixed in `9d122ff`:** run A in the
+[first addendum](#post-fix-re-check-addendum--2026-12-24-head-6755ce6) used
+the shipped helper invocation at `6755ce6` and still observed `progress: 0.0`
+in every `/api/jobs` and `/api/history` sample and no `postprocessing` state
 (`probing → downloading → done`), even though the 360p job merged formats and
 embedded a thumbnail (ffprobe shows the PNG thumbnail stream). Root cause of
 the residual symptom: `JobRunner._run()` appends `--print after_move:filepath`
@@ -1011,16 +1011,26 @@ Quiet mode suppresses the `[download] NN%` progress lines and the
 download command produced one stdout line (the final file path) and empty
 stderr. Adding `--progress` restores only progress lines; adding `--no-quiet`
 restores both progress and markers (raw comparison in the addendum). When the
-re-check ran the same fixed helper with an environment wrapper that appends
-`--no-quiet` to download invocations (run B — not a product change), the
-Queue API showed progress rising to `100.0` and the job passed through
-`postprocessing` before `done`: the runner-side stdout parsing works; the
-shipped flags still suppress the output.
+same fixed `6755ce6` helper ran with an environment wrapper that appends
+`--no-quiet` to download invocations (run B — not a product change), the Queue
+API showed progress rising to `100.0` and the job passed through
+`postprocessing` before `done`: the runner-side stdout parsing worked; the
+shipped flags suppressed the output.
 
-**Status:** runner-side fix landed in `6755ce6` and verified against real
-yt-dlp output; the user-visible symptom (Queue % stays 0, no `postprocessing`)
-**still reproduces in the shipped invocation** — a follow-up is needed to
-re-enable yt-dlp's non-quiet output (e.g. append `--no-quiet` after `--print`).
+**Fix (commit `9d122ff`):** `JobRunner._run()` now appends `--no-quiet`
+**after** `--print after_move:filepath` for download invocations (the `-J`
+probe command is untouched, since it expects pure JSON). Regression test
+`test_download_args_append_no_quiet_after_print` in `helper/tests/test_jobs.py`
+checks the argument order and that the probe has no `--no-quiet`; the suite
+count grew from 153 to 154 tests.
+
+**Status: fixed in `9d122ff` and verified in the shipped invocation** by the
+[final post-fix re-check](#final-post-fix-re-check-addendum--2026-12-24-head-9d122ff):
+with the helper's own command (only the bot-check cookies wrapper on `PATH`,
+no extra yt-dlp flags), `GET /api/jobs` showed progress rising
+`0.6 → … → 100.0`, the job was observed in `postprocessing` for 7 samples
+(`t=22.38–22.87 s`), and it reached `done` with the merged, metadata-tagged,
+thumbnail-embedded file on disk (`ffprobe` identical to runs A/B).
 
 ### D2 — stdout is not drained until after the process exits → long downloads can deadlock (original finding at `ea969e6`; fixed in `6755ce6`)
 
@@ -1393,15 +1403,15 @@ duration `213.089524`; size `9547495`).
 
 ### Post-fix re-check outcome
 
-- **D1:** the fixed runner parses real yt-dlp stdout correctly when yt-dlp
-  emits the lines: run B showed progress `9.2 → … → 100.0` via
-  `GET /api/jobs` and `GET /api/history`, 8 samples in `postprocessing`, then
-  `done` with the file present (`ffprobe` above). However, the shipped
-  invocation (run A) still shows `progress: 0.0` and never enters
-  `postprocessing` because `--print after_move:filepath` implies `--quiet`.
-  D1 is therefore **not user-visibly resolved** in the shipped build; the
-  follow-up is to pass `--no-quiet` (verified in run B) to yt-dlp for
-  downloads.
+- **D1 (at `6755ce6` — superseded by the final addendum):** the fixed runner
+  parses real yt-dlp stdout correctly when yt-dlp emits the lines: run B
+  showed progress `9.2 → … → 100.0` via `GET /api/jobs` and `GET /api/history`,
+  8 samples in `postprocessing`, then `done` with the file present (`ffprobe`
+  above). However, the shipped invocation (run A) still showed `progress: 0.0`
+  and never entered `postprocessing` because `--print after_move:filepath`
+  implies `--quiet`. That residual was fixed in `9d122ff` (append `--no-quiet`
+  after `--print`) and verified by the
+  [final re-check](#final-post-fix-re-check-addendum--2026-12-24-head-9d122ff).
 - **D2:** no hang in either real download; the concurrent stdout/stderr drain
   and `test_large_stdout_does_not_deadlock` (5000 filler stdout lines) pass in
   the 153-test suite. **Fixed in `6755ce6`.**
@@ -1414,4 +1424,197 @@ duration `213.089524`; size `9547495`).
   under `$SC/out` was removed. Poll logs, probe captures and evidence JSON
   remain in `$SC` (scratch, safe to delete). No product code or tests were
   modified by this re-check.
+
+## Final post-fix re-check addendum — 2026-12-24, HEAD `9d122ff`
+
+Real-network re-check of the **shipped invocation** after commit `9d122ff`
+(`fix: add --no-quiet after --print so yt-dlp emits progress lines (D1
+residual)`), which completes the D1 fix. Environment: Fedora 45, python3
+3.14.9, node v22.23.4, yt-dlp 2026.12.06, ffmpeg 9.0.3. Scratch dir
+`$SC=/home/mykel/.hermes/cache/scratch/task15c-e2e`; `$SC` below is that
+directory. No product code or tests were changed by this re-check.
+
+Only the YouTube bot-check workaround was on `PATH` — it injects cookies and
+**nothing else** (in particular no `--no-quiet`, no `--progress`; the helper
+must emit progress itself):
+
+```sh
+# $SC/bin/yt-dlp
+#!/bin/sh
+exec /home/mykel/.local/bin/yt-dlp --cookies-from-browser firefox "$@"
+```
+
+Job body (`$SC/job3.json`): url `https://www.youtube.com/watch?v=dQw4w9WgXcQ`,
+`quality: "360"`, `codec: "compatible"`, `container: "mp4"`, subtitles none,
+playlist `none`, cookies `none`, postprocess `embed_thumbnail: true` +
+`add_metadata: true`, output dir `$SC/out/360_r3`. (Merge + metadata +
+thumbnail embed ⇒ post-processing steps that should move the job to the
+`postprocessing` state.)
+
+Helper start, health and submit (real commands and raw output):
+
+```text
+$ cd "/run/media/mykel/New Volume1/Playground/Test/youtube-downloader"
+$ PATH="$SC/bin:$PATH" helper/ytd-helper --port 8756 \
+    --config "$SC/config/config.json" --data-dir "$SC/data"
+
+$ curl -s --max-time 2 http://127.0.0.1:8756/api/health
+{"ok": true, "version": "0.1.0"}
+
+$ curl -s -D - -X POST http://127.0.0.1:8756/api/jobs \
+    -H "X-YTD-Token: $TOKEN" -H "Content-Type: application/json" \
+    -d @"$SC/job3.json"
+HTTP/1.0 201 Created
+{"job_id": "09ee66acfe6e451586971409d2753ecb"}
+```
+
+Polling `GET /api/jobs` (active jobs only) and `GET /api/history?limit=50`
+every ~0.08 s (verbatim from `$SC/poll_summary.txt`; every sample in
+`$SC/evidence_run3.jsonl`):
+
+```text
+samples=280 elapsed=23.57s
+statuses_seen: ['probing', 'downloading', 'postprocessing', 'done']
+downloading_samples=189 positive_progress_history_samples=41 positive_progress_active_jobs_samples=41
+postprocessing_samples=7
+first 5 positive progress (GET /api/jobs snapshot while active):
+  t=19.87s status=downloading progress=0.6 speed=1.07MiB/s eta=00:05 downloaded= total=5.42MiB
+  t=19.95s status=downloading progress=4.6 speed=2.16MiB/s eta=00:02 downloaded= total=5.42MiB
+  t=20.04s status=downloading progress=9.2 speed=3.01MiB/s eta=00:01 downloaded= total=5.42MiB
+  t=20.12s status=downloading progress=9.2 speed=3.01MiB/s eta=00:01 downloaded= total=5.42MiB
+  t=20.21s status=downloading progress=18.4 speed=3.48MiB/s eta=00:01 downloaded= total=5.42MiB
+last 3 positive progress (GET /api/jobs snapshot while active):
+  t=23.16s status=done progress=100.0 speed=4.08MiB/s eta=00:00 downloaded= total=3.29MiB
+  t=23.36s status=done progress=100.0 speed=4.08MiB/s eta=00:00 downloaded= total=3.29MiB
+  t=23.57s status=done progress=100.0 speed=4.08MiB/s eta=00:00 downloaded= total=3.29MiB
+max progress (/api/jobs): 100.0
+max progress (/api/history): 100.0
+postprocessing samples:
+  t=22.38s status=postprocessing hist_status=postprocessing progress=100.0 hist_progress=100.0
+  t=22.46s status=postprocessing hist_status=postprocessing progress=100.0 hist_progress=100.0
+  t=22.54s status=postprocessing hist_status=postprocessing progress=100.0 hist_progress=100.0
+  t=22.62s status=postprocessing hist_status=postprocessing progress=100.0 hist_progress=100.0
+  t=22.71s status=postprocessing hist_status=postprocessing progress=100.0 hist_progress=100.0
+  t=22.79s status=postprocessing hist_status=postprocessing progress=100.0 hist_progress=100.0
+  t=22.87s status=postprocessing hist_status=postprocessing progress=100.0 hist_progress=100.0
+final job record (excerpt):
+"id": "09ee66acfe6e451586971409d2753ecb",
+"status": "done",
+"progress": 100.0,
+"speed": "4.08MiB/s",
+"eta": "00:00",
+"downloaded": "",
+"total": "3.29MiB",
+"file_paths": ["/home/mykel/.hermes/cache/scratch/task15c-e2e/out/360_r3/Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster) [dQw4w9WgXcQ].mp4"],
+"file_size": 9547495,
+"duration": 213.0,
+"error": "",
+```
+
+(The last three "positive progress" rows are the trailing samples taken
+*after* `done` — once a job finishes it leaves `GET /api/jobs`, which only
+lists active jobs, so the poller kept reading it from `/api/history`. Within
+the `downloading` phase the observed sequence was `0.6 → 4.6 → 9.2 → 18.4 →
+36.9 → 73.8 → 100.0` for the 5.42 MiB video stream, then `7.6 → 15.2 → 30.4 →
+60.8` for the 3.29 MiB audio stream; `postprocessing` showed `100.0` once both
+streams were in. Status transitions observed: `probing` from `t=0.0 s`,
+`downloading` at `t=6.66 s`, `postprocessing` at `t=22.38 s`, `done` at
+`t=22.95 s` — the whole job took 23.0 s.)
+
+Raw `GET /api/history` entry for the finished job (excerpt from
+`$SC/final_history.json`; `GET /api/jobs` was `{"jobs": []}` by then):
+
+```json
+{
+  "id": "09ee66acfe6e451586971409d2753ecb",
+  "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "status": "done",
+  "progress": 100.0,
+  "speed": "4.08MiB/s",
+  "eta": "00:00",
+  "total": "3.29MiB",
+  "file_paths": [
+    "/home/mykel/.hermes/cache/scratch/task15c-e2e/out/360_r3/Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster) [dQw4w9WgXcQ].mp4"
+  ],
+  "file_size": 9547495,
+  "duration": 213.0,
+  "error": ""
+}
+```
+
+`ffprobe` of the resulting file (raw):
+
+```text
+$ ls -l ".../out/360_r3/Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster) [dQw4w9WgXcQ].mp4"
+-rw-r--r--. 1 mykel mykel 9547495 Dec 24 12:26 .../out/360_r3/Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster) [dQw4w9WgXcQ].mp4
+
+$ ffprobe -v error -show_entries stream=index,codec_type,codec_name,height,width -show_entries format=format_name,duration,size -of json "<file>"
+{
+    "programs": [
+
+    ],
+    "stream_groups": [
+
+    ],
+    "streams": [
+        {
+            "index": 0,
+            "codec_name": "av1",
+            "codec_type": "video",
+            "width": 640,
+            "height": 360
+        },
+        {
+            "index": 1,
+            "codec_name": "aac",
+            "codec_type": "audio"
+        },
+        {
+            "index": 2,
+            "codec_name": "png",
+            "codec_type": "video",
+            "width": 1280,
+            "height": 720
+        }
+    ],
+    "format": {
+        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration": "213.089524",
+        "size": "9547495"
+    }
+}
+```
+
+The file is the merged 360p mp4 (video `av1` 640×360 + audio `aac`) with the
+embedded `png` thumbnail 1280×720 — i.e. merge, metadata and thumbnail embed
+actually ran, and this time the job was in `postprocessing` while they did.
+
+### Final re-check outcome
+
+- **D1: fixed in `9d122ff` and verified in the shipped invocation.** With the
+  helper's own yt-dlp arguments (only the bot-check cookies wrapper on `PATH`;
+  no extra `--no-quiet`/`--progress`), `GET /api/jobs` showed positive progress
+  for 30 downloading samples and `100.0` for both `/api/jobs` and
+  `/api/history`; `postprocessing` was observed for 7 consecutive samples
+  (`t=22.38–22.87 s`); the job reached `done` at `t=22.95 s` with the file on
+  disk and `ffprobe` matching runs A/B.
+- **D2:** no hang; job completed in 23.0 s. Covered by
+  `test_large_stdout_does_not_deadlock`.
+- **Suites at `9d122ff`:** `python3 -W error -m unittest discover -s tests`
+  → `Ran 154 tests in 11.936s / OK`; `node --test extension/tests/*.test.js`
+  → `# tests 32 # pass 32 # fail 0`; `bash tests/test-install.sh` →
+  `test-install.sh: 52 passed, 0 failed`.
+- **Harness note (not a product issue):** the poller's first iteration read
+  only `GET /api/jobs`; because that endpoint lists active jobs only, it spun
+  after the job finished even though the job was `done` (`progress: 100.0` in
+  `/api/history`). The poller was fixed to fall back to `/api/history` for
+  terminal state; earlier attempts in the same scratch dir
+  (`evidence_run1.jsonl`, `evidence_run2.jsonl`) showed the same progress and
+  `postprocessing` behaviour.
+- **Cleanup:** the helper was stopped with SIGTERM (`helper exited on
+  SIGTERM`), port 8756 was verified free, no `ytd_helper`/`yt-dlp` processes
+  were left, and the downloaded media under `$SC/out` (`360`, `360_r2`,
+  `360_r3`) was removed. Logs, evidence and `ffprobe.json` remain in `$SC`
+  (scratch, safe to delete). No product code or tests were modified by this
+  re-check.
 

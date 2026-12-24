@@ -71,6 +71,15 @@ subtitles, from the browser or the web page.
   file (settings + token) is written with mode `0600`; yt-dlp is invoked with
   argument lists, never a shell.
 
+### Fixed
+
+- Queue progress (%/speed/ETA) and the intermediate `postprocessing` status
+  now update during real downloads: the helper reads yt-dlp's progress and
+  post-process markers from stdout (where real yt-dlp writes them), drains
+  stdout and stderr concurrently so long downloads cannot stall on a full
+  pipe, and passes `--no-quiet` after `--print` so yt-dlp actually emits
+  those lines. Verified on a real YouTube download (see `docs/e2e-report.md`).
+
 ### Known limitations
 
 - Linux only for v1; Windows/macOS support is deferred.
@@ -80,9 +89,4 @@ subtitles, from the browser or the web page.
 - Updating yt-dlp is a CLI action (`install.sh --update-ytdlp`); there is no
   web-UI update button in v1.
 - Live/premiere downloads depend on yt-dlp and are experimental.
-- Queue progress (%/speed/ETA) and the intermediate `postprocessing` status
-  do not display with real yt-dlp 2026.12.06 because the helper's
-  `--print after_move:filepath` implies `--quiet`, which suppresses yt-dlp's
-  progress and post-process marker lines; downloads still complete (see
-  `docs/e2e-report.md`, D1 — a follow-up to pass `--no-quiet` is pending).
 - No git remote is configured yet; publishing to a remote is future work.
