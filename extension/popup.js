@@ -9,6 +9,12 @@
 
   var DEFAULT_BASE = "http://127.0.0.1:8756";
 
+  // Heights the daemon's validate_options() accepts (plus "best"/"audio").
+  // Keep the popup's quality choices inside this enum — same ladder as
+  // helper/web/app.js — so probing never offers a height the helper
+  // rejects with HTTP 400 (real probes include 240p/144p).
+  var QUALITY_LADDER = ["2160", "1440", "1080", "720", "480", "360"];
+
   // Mirrors helper/ytd_helper/config.py DEFAULTS (minus port/concurrency/
   // token) and the option-model schema. `defaults` saved by the options page
   // is merged over this so a partial save still yields valid job options.
@@ -439,14 +445,18 @@
         return;
       }
       var value = String(item.height);
-      if (seen[value]) {
+      if (QUALITY_LADDER.indexOf(value) === -1 || seen[value]) {
         return;
       }
       seen[value] = true;
       heights.push({ value: value, label: item.label || value + "p" });
     });
     var selectedText = typeof selected === "string" ? selected : "";
-    if (/^\d+$/.test(selectedText) && !seen[selectedText]) {
+    if (
+      /^\d+$/.test(selectedText) &&
+      QUALITY_LADDER.indexOf(selectedText) !== -1 &&
+      !seen[selectedText]
+    ) {
       heights.push({ value: selectedText, label: selectedText + "p" });
     }
     heights.sort(function (a, b) {
